@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Dict, List, Tuple, Optional
 import uuid
 import json
+from schemas import normalize_analysis_result, normalize_rights, normalize_obligations, normalize_amount
 import logging
 
 logger = logging.getLogger(__name__)
@@ -154,7 +155,7 @@ class ContractTransactionAnalyzer:
             if kb_search.get('kb_error'):
                 analysis['kb_error'] = kb_search['kb_error']
 
-        return analysis
+        return normalize_analysis_result(analysis)
 
     def _extract_parties(self, contract: Dict) -> Dict:
         """계약 당사자 추출"""
@@ -216,33 +217,43 @@ class ContractTransactionAnalyzer:
             'confirmed_end': bool(contract.get('end_date'))
         }
 
-    def _extract_rights(self, contract: Dict) -> List[str]:
+    def _extract_rights(self, contract: Dict) -> Dict:
         """권리 추출"""
-        rights = []
+        rights_list = []
         content = safe_get_content(contract).lower()
 
         if '권리' in content or '사용권' in content:
-            rights.append('사용권')
+            rights_list.append('사용권')
         if '양도' in content or '이전' in content:
-            rights.append('양도권')
+            rights_list.append('양도권')
         if '라이센싱' in content or '라이선스' in content:
-            rights.append('라이센싱권')
+            rights_list.append('라이센싱권')
 
-        return rights if rights else ['N/A']
+        return normalize_rights({
+            'list': rights_list if rights_list else [],
+            'ip_rights': contract.get('ip_ownership', 'N/A'),
+            'exclusivity': contract.get('exclusivity_clause', False),
+            'confirmed': len(rights_list) > 0
+        })
 
-    def _extract_obligations(self, contract: Dict) -> List[str]:
+    def _extract_obligations(self, contract: Dict) -> Dict:
         """의무 추출"""
-        obligations = []
+        obligations_list = []
         content = safe_get_content(contract).lower()
 
         if '의무' in content:
-            obligations.append('계약상 의무')
+            obligations_list.append('계약상 의무')
         if '책임' in content:
-            obligations.append('책임')
+            obligations_list.append('책임')
         if '성능' in content or '이행' in content:
-            obligations.append('성능 이행')
+            obligations_list.append('성능 이행')
 
-        return obligations if obligations else ['N/A']
+        return normalize_obligations({
+            'list': obligations_list if obligations_list else [],
+            'confidentiality': contract.get('security_required', False),
+            'non_compete': contract.get('non_compete_clause', False),
+            'confirmed': len(obligations_list) > 0
+        })
 
     def _extract_ip_rights(self, contract: Dict) -> Dict:
         """저작권, 소유권 추출"""

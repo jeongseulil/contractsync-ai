@@ -553,22 +553,30 @@ elif menu == "💼 거래 분석":
         with col1:
             st.write("**권리**")
             rights = analysis.get('rights', {})
-            if rights.get('ip_rights'):
-                st.caption(f"🔹 IP 권리: {rights.get('ip_rights')}")
-            if rights.get('exclusivity'):
-                st.caption(f"🔹 독점권: {rights.get('exclusivity')}")
-            if not (rights.get('ip_rights') or rights.get('exclusivity')):
-                st.caption("미확인")
+            if isinstance(rights, dict):
+                if rights.get('list'):
+                    for right in rights['list']:
+                        st.caption(f"🔹 {right}")
+                if rights.get('ip_rights') and rights['ip_rights'] != 'N/A':
+                    st.caption(f"📌 IP 소유권: {rights.get('ip_rights')}")
+                if rights.get('exclusivity'):
+                    st.caption(f"📌 독점권: 있음")
+                if not rights.get('confirmed'):
+                    st.caption("미확인")
 
         with col2:
             st.write("**의무**")
             obligations = analysis.get('obligations', {})
-            if obligations.get('confidentiality'):
-                st.caption(f"🔹 비밀유지: {obligations.get('confidentiality')}")
-            if obligations.get('non_compete'):
-                st.caption(f"🔹 경업금지: {obligations.get('non_compete')}")
-            if not (obligations.get('confidentiality') or obligations.get('non_compete')):
-                st.caption("미확인")
+            if isinstance(obligations, dict):
+                if obligations.get('list'):
+                    for obligation in obligations['list']:
+                        st.caption(f"🔹 {obligation}")
+                if obligations.get('confidentiality'):
+                    st.caption(f"📌 비밀유지: 있음")
+                if obligations.get('non_compete'):
+                    st.caption(f"📌 경업금지: 있음")
+                if not obligations.get('confirmed'):
+                    st.caption("미확인")
 
         st.divider()
 

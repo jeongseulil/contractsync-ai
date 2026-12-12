@@ -170,18 +170,22 @@ def save_contract(contract_id: str, contract_data: Dict, file_hash: str = None) 
     cursor = conn.cursor()
 
     try:
-        # 등록 개수 확인
-        cursor.execute("SELECT COUNT(*) FROM contracts")
-        count = cursor.fetchone()[0]
+        # 활성 계약서 개수 확인 (대소문자 구분 없이)
+        cursor.execute("""
+            SELECT COUNT(*) FROM contracts
+            WHERE contract_id NOT LIKE '%TEST_%' AND contract_id NOT LIKE 'test_%'
+        """)
+        active_count = cursor.fetchone()[0]
 
-        if count >= MAX_CONTRACTS:
-            return False, f"최대 {MAX_CONTRACTS}개까지 등록 가능합니다. ({count}개 등록됨)"
+        if active_count >= MAX_CONTRACTS:
+            return False, f"최대 {MAX_CONTRACTS}개까지 등록 가능합니다. ({active_count}개 등록됨)"
 
-        # 중복 검사
+        # 중복 검사 (모든 계약서 대상)
         if file_hash:
-            existing = check_duplicate(file_hash)
+            cursor.execute("SELECT contract_id FROM contracts WHERE file_hash = ?", (file_hash,))
+            existing = cursor.fetchone()
             if existing:
-                return False, f"동일한 파일이 이미 등록되어 있습니다. (ID: {existing})"
+                return False, f"동일한 파일이 이미 등록되어 있습니다. (ID: {existing[0]})"
 
         cursor.execute("""
             INSERT OR REPLACE INTO contracts

@@ -1,6 +1,6 @@
 import os
 from pathlib import Path
-from typing import Dict, Tuple, Optional
+from typing import Dict, Tuple, Optional, List
 import pdfplumber
 from docx import Document
 import re
@@ -192,17 +192,35 @@ def extract_contract_amounts(text: str) -> Dict[str, Optional[int]]:
 def extract_parties_from_contract(text: str) -> Tuple[Optional[str], Optional[str], Optional[str]]:
     """계약서에서 당사자 정보 추출 (갑/을)
 
-    Returns: (party_name, role, contract_type)
+    Returns: (을_party_name, 을_role, contract_type)
+    - 을(계약서에서 소프트웨어를 공급하거나 용역을 제공하는 주체)의 정보를 반환
     """
-    # 갑/을 패턴
-    gaap_eul_pattern = r'갑\s*[::\s]*([^\n/]+?)(?:/|또는|을\s*[::\s]*)'
+    # 패턴: 갑: xxx / 을: yyy 형식으로 명시된 경우
+    parties_pattern = r'갑\s*[:：]\s*([^\n/]+?)\s*(?:/|또는)\s*을\s*[:：]\s*([^\n/,]+)'
 
-    match = re.search(gaap_eul_pattern, text)
+    match = re.search(parties_pattern, text)
     if match:
-        party_name = match.group(1).strip()
-        return party_name, '을', None
+        gaap = match.group(1).strip()  # 갑 (보통 발주자/구매자)
+        eul = match.group(2).strip()   # 을 (보통 공급자/서비스 제공자)
 
-    # 회사명 패턴
+        # 을(공급자)의 정보 반환
+        return eul, '을', None
+
+    # 단순 갑: 패턴만 있는 경우
+    gaap_only_pattern = r'갑\s*[:：]\s*([^\n/]+?)(?:\s|/|또는|$)'
+    match = re.search(gaap_only_pattern, text)
+    if match:
+        gaap = match.group(1).strip()
+        return gaap, '갑', None
+
+    # 을: 패턴만 있는 경우
+    eul_only_pattern = r'을\s*[:：]\s*([^\n/]+?)(?:\s|/|또는|$)'
+    match = re.search(eul_only_pattern, text)
+    if match:
+        eul = match.group(1).strip()
+        return eul, '을', None
+
+    # 회사명 패턴 (최후의 수단)
     company_pattern = r'주식회사\s*([^\n\s/,]+)'
     match = re.search(company_pattern, text)
     if match:
@@ -210,6 +228,99 @@ def extract_parties_from_contract(text: str) -> Tuple[Optional[str], Optional[st
         return company_name, None, None
 
     return None, None, None
+
+def extract_obligations_from_contract(text: str) -> List[Dict]:
+    """계약서에서 의무 추출
+
+    Returns:
+        [{'obligor': '을', 'obligation_type': '의무 유형', 'content': '의무 내용', 'clause': '제X조'}]
+    """
+    obligations = []
+
+    # 라인별로 처리 (조항 경계 정확히 파악)
+    lines = text.split('\n')
+    current_clause = None
+    current_clause_title = None
+    current_clause_content = []
+
+    for line in lines:
+        # 조항 번호 감지
+        clause_match = re.match(r'(제\d+조)\s*\(([^)]+)\)', line)
+        if clause_match:
+            # 이전 조항 처리
+            if current_clause and current_clause_content:
+                clause_text = '\n'.join(current_clause_content)
+
+                # 의무 추출
+                if '의무' in clause_text or '을은' in clause_text or '을이' in clause_text or '을은' in clause_text:
+                    # 의무 유형 분류
+                    obligation_type = '기타'
+                    if '비밀' in clause_text or '기밀' in clause_text:
+                        obligation_type = '비밀유지'
+                    elif '지식재산권' in clause_text or '저작권' in clause_text:
+                        obligation_type = '지식재산권'
+                    elif '납품' in clause_text:
+                        obligation_type = '납품'
+                    elif '지급' in clause_text or '대금' in clause_text:
+                        obligation_type = '지급'
+                    elif '유지보수' in clause_text:
+                        obligation_type = '유지보수'
+                    elif '제3자' in clause_text:
+                        obligation_type = '제3자제공'
+                    elif '경업' in clause_text:
+                        obligation_type = '경업금지'
+                    elif '공급' in clause_text or '제공' in clause_text:
+                        obligation_type = '공급/제공'
+
+                    obligations.append({
+                        'obligor': '을',  # 대부분의 경우 을(공급자)의 의무
+                        'obligation_type': obligation_type,
+                        'content': clause_text[:100],
+                        'clause': current_clause,
+                        'clause_title': current_clause_title
+                    })
+
+            # 새 조항 시작
+            current_clause = clause_match.group(1)
+            current_clause_title = clause_match.group(2)
+            current_clause_content = []
+        else:
+            # 현재 조항에 라인 추가
+            if line.strip():
+                current_clause_content.append(line.strip())
+
+    # 마지막 조항 처리
+    if current_clause and current_clause_content:
+        clause_text = '\n'.join(current_clause_content)
+        if '의무' in clause_text or '을은' in clause_text or '을이' in clause_text:
+            obligation_type = '기타'
+            if '비밀' in clause_text or '기밀' in clause_text:
+                obligation_type = '비밀유지'
+            elif '지식재산권' in clause_text or '저작권' in clause_text:
+                obligation_type = '지식재산권'
+            elif '납품' in clause_text:
+                obligation_type = '납품'
+            elif '지급' in clause_text or '대금' in clause_text:
+                obligation_type = '지급'
+            elif '유지보수' in clause_text:
+                obligation_type = '유지보수'
+            elif '제3자' in clause_text:
+                obligation_type = '제3자제공'
+            elif '경업' in clause_text:
+                obligation_type = '경업금지'
+            elif '공급' in clause_text or '제공' in clause_text:
+                obligation_type = '공급/제공'
+
+            obligations.append({
+                'obligor': '을',
+                'obligation_type': obligation_type,
+                'content': clause_text[:100],
+                'clause': current_clause,
+                'clause_title': current_clause_title
+            })
+
+    return obligations
+
 
 def parse_contract_basic(text: str) -> Dict:
     """한국식 계약서 파싱 (정규식 기반, 한글 최적화)"""

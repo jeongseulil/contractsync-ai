@@ -19,8 +19,6 @@ from aws_integration import get_kb_cached
 from pdf_reporter import generate_pdf_report
 from conflict_resolver import generate_conflict_resolution
 from conflict_types import normalize_conflict_type, filter_real_conflicts
-from contract_graph import ContractConflictGraph
-from clause_chunking import chunk_existing_contract
 
 # 페이지 설정
 st.set_page_config(
@@ -113,7 +111,6 @@ with st.sidebar:
         "📁 계약서 등록",
         "🔍 계약서 비교",
         "⚠️  충돌 분석",
-        "🕸️ 계약관계도",
         "💼 거래 분석",
         "🎯 시뮬레이션",
         "📜 법률 개정",
@@ -458,48 +455,7 @@ elif menu == "🔍 계약서 비교":
             else:
                 st.success("✓ 충돌이 없습니다.")
 
-# 4. 계약 관계도
-elif menu == "🕸️ 계약관계도":
-    st.header("🕸️ 계약 충돌 관계도")
-
-    if not st.session_state.contracts:
-        st.info("📌 등록된 계약서가 없습니다.")
-    else:
-        st.write("기업 간의 계약 관계와 충돌을 시각화합니다.")
-
-        # 관계도 생성
-        graph_engine = ContractConflictGraph()
-        real_conflicts = filter_real_conflicts(st.session_state.conflicts)
-        fig = graph_engine.build_graph(st.session_state.contracts, real_conflicts)
-
-        st.plotly_chart(fig, use_container_width=True, key="contract_graph")
-
-        st.divider()
-
-        # 계약 현황 요약
-        st.subheader("📊 계약 현황")
-        col1, col2 = st.columns(2)
-        with col1:
-            st.metric("등록된 계약서", len(st.session_state.contracts), "개")
-        with col2:
-            st.metric("실제 충돌", len(real_conflicts), "건")
-
-        st.divider()
-
-        # 충돌 세부 정보
-        if real_conflicts:
-            st.subheader("⚠️ 충돌 목록")
-            for conflict in real_conflicts:
-                severity_map = {"error": "🔴", "warning": "🟠", "info": "🟡"}
-                raw_type = conflict.get('type') or conflict.get('conflict_type', '')
-                type_key, conflict_name = normalize_conflict_type(raw_type)
-
-                with st.expander(f"{severity_map.get(conflict.get('severity'))} {conflict_name}"):
-                    st.write(f"**설명**: {conflict.get('description')}")
-                    if conflict.get('detail'):
-                        st.json(conflict.get('detail'))
-
-# 5. 충돌 분석
+# 4. 충돌 분석
 elif menu == "⚠️  충돌 분석":
     st.header("⚠️  충돌 분석")
 
@@ -643,34 +599,46 @@ elif menu == "💼 거래 분석":
 
         st.divider()
 
-        # 권리 및 의무
-        col1, col2 = st.columns(2)
-        with col1:
-            st.write("**권리**")
-            rights = analysis.get('rights', {})
-            if isinstance(rights, dict):
-                if rights.get('list'):
-                    for right in rights['list']:
-                        st.caption(f"🔹 {right}")
-                if rights.get('ip_rights') and rights['ip_rights'] != 'N/A':
-                    st.caption(f"📌 IP 소유권: {rights.get('ip_rights')}")
-                if rights.get('exclusivity'):
-                    st.caption(f"📌 독점권: 있음")
-                if not rights.get('confirmed'):
-                    st.caption("미확인")
+        # 권리 및 의무 (표 형식)
+        st.write("**권리 목록**")
+        rights = analysis.get('rights', {})
+        if isinstance(rights, dict) and rights.get('confirmed'):
+            rights_data = []
+            if rights.get('list'):
+                for right in rights['list']:
+                    rights_data.append({'권리자': contract.get('party_name', 'N/A'), '권리 내용': right, '근거 조항': '분석 중'})
+            if rights.get('ip_rights') and rights['ip_rights'] != 'N/A':
+                rights_data.append({'권리자': contract.get('party_name', 'N/A'), '권리 내용': f"IP 소유권: {rights['ip_rights']}", '근거 조항': '분석 중'})
 
-        with col2:
-            st.write("**의무**")
-            obligations = analysis.get('obligations', {})
-            if isinstance(obligations, dict):
-                if obligations.get('list'):
-                    for obligation in obligations['list']:
-                        st.caption(f"🔹 {obligation}")
-                if obligations.get('confidentiality'):
-                    st.caption(f"📌 비밀유지: 있음")
-                if obligations.get('non_compete'):
-                    st.caption(f"📌 경업금지: 있음")
-                if not obligations.get('confirmed'):
+            if rights_data:
+                import pandas as pd
+                st.dataframe(pd.DataFrame(rights_data), use_container_width=True)
+            else:
+                st.info("명시된 권리가 없습니다.")
+        else:
+            st.warning("⚠️ 권리 정보: 계약서에 명시되지 않음 또는 추출 실패")
+
+        st.divider()
+
+        st.write("**의무 목록**")
+        obligations = analysis.get('obligations', {})
+        if isinstance(obligations, dict) and obligations.get('confirmed'):
+            obligations_data = []
+            if obligations.get('list'):
+                for obligation in obligations['list']:
+                    obligations_data.append({'의무자': contract.get('party_name', 'N/A'), '의무 내용': obligation, '근거 조항': '분석 중'})
+            if obligations.get('confidentiality'):
+                obligations_data.append({'의무자': contract.get('party_name', 'N/A'), '의무 내용': '비밀유지 의무', '근거 조항': '분석 중'})
+            if obligations.get('non_compete'):
+                obligations_data.append({'의무자': contract.get('party_name', 'N/A'), '의무 내용': '경업금지 의무', '근거 조항': '분석 중'})
+
+            if obligations_data:
+                import pandas as pd
+                st.dataframe(pd.DataFrame(obligations_data), use_container_width=True)
+            else:
+                st.info("명시된 의무가 없습니다.")
+        else:
+            st.warning("⚠️ 의무 정보: 계약서에 명시되지 않음 또는 추출 실패")
                     st.caption("미확인")
 
         st.divider()

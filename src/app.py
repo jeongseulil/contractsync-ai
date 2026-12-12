@@ -42,6 +42,15 @@ if 'conflicts' not in st.session_state:
 UPLOAD_DIR = Path("/home/ec2-user/contractsync-ai/data/uploads")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
+# 법률 감시 스케줄러 시작 (한 번만)
+if 'law_scheduler_started' not in st.session_state:
+    try:
+        from law_scheduler import start_law_scheduler
+        start_law_scheduler()
+        st.session_state.law_scheduler_started = True
+    except Exception as e:
+        print(f"⚠️ 법률 감시 스케줄러 시작 실패: {e}")
+
 # ==================== 헤더 ====================
 st.title("📋 ContractSync AI")
 st.markdown("**다중 계약서 간 법률·권리·의무 충돌 자동 탐지 시스템**")

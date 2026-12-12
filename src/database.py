@@ -65,6 +65,74 @@ def init_database():
         )
     """)
 
+    # 법률 감시 테이블
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS law_monitor (
+            law_id TEXT PRIMARY KEY,
+            law_name TEXT NOT NULL,
+            law_type TEXT,
+            current_version TEXT,
+            promulgate_date TEXT,
+            enactment_date TEXT,
+            status TEXT DEFAULT 'current',
+            last_checked_at TIMESTAMP,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    # 법률 개정 이력 테이블
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS law_revision_history (
+            revision_id TEXT PRIMARY KEY,
+            law_id TEXT NOT NULL,
+            revision_date TEXT,
+            prev_version TEXT,
+            new_version TEXT,
+            prev_content TEXT,
+            new_content TEXT,
+            changed_articles TEXT,
+            detection_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            last_checked_at TIMESTAMP,
+            processed BOOLEAN DEFAULT FALSE,
+            processing_status TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(law_id) REFERENCES law_monitor(law_id)
+        )
+    """)
+
+    # 법률-계약서 영향 분석 테이블
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS law_contract_impact (
+            impact_id TEXT PRIMARY KEY,
+            revision_id TEXT NOT NULL,
+            contract_id TEXT NOT NULL,
+            impact_level TEXT,
+            affected_clauses TEXT,
+            description TEXT,
+            recommendation TEXT,
+            analysis_status TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(revision_id) REFERENCES law_revision_history(revision_id),
+            FOREIGN KEY(contract_id) REFERENCES contracts(contract_id)
+        )
+    """)
+
+    # 사용자 알림 테이블
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS notifications (
+            notification_id TEXT PRIMARY KEY,
+            notification_type TEXT,
+            title TEXT,
+            message TEXT,
+            related_law_id TEXT,
+            related_contract_id TEXT,
+            status TEXT DEFAULT 'unread',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            read_at TIMESTAMP
+        )
+    """)
+
     conn.commit()
     conn.close()
 
@@ -308,6 +376,211 @@ def clear_all_data() -> bool:
         return True
     except Exception as e:
         print(f"❌ 데이터 삭제 실패: {e}")
+        return False
+    finally:
+        conn.close()
+
+# ============ 법률 감시 관련 함수 ============
+
+def save_law_monitor(law_id: str, law_name: str, law_type: str,
+                    version: str, promulgate_date: str, enactment_date: str) -> bool:
+    """법률 감시 등록"""
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute("""
+            INSERT OR REPLACE INTO law_monitor
+            (law_id, law_name, law_type, current_version, promulgate_date, enactment_date, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        """, (law_id, law_name, law_type, version, promulgate_date, enactment_date))
+
+        conn.commit()
+        return True
+    except Exception as e:
+        print(f"❌ 법률 감시 저장 실패: {e}")
+        return False
+    finally:
+        conn.close()
+
+def get_law_monitor(law_id: str = None) -> List[Dict]:
+    """법률 감시 조회"""
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+
+    try:
+        if law_id:
+            cursor.execute("SELECT * FROM law_monitor WHERE law_id = ?", (law_id,))
+        else:
+            cursor.execute("SELECT * FROM law_monitor ORDER BY updated_at DESC")
+
+        rows = cursor.fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+def save_law_revision(revision_id: str, law_id: str, revision_date: str,
+                     prev_version: str, new_version: str,
+                     prev_content: str, new_content: str, changed_articles: str) -> bool:
+    """법률 개정 이력 저장"""
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute("""
+            INSERT INTO law_revision_history
+            (revision_id, law_id, revision_date, prev_version, new_version,
+             prev_content, new_content, changed_articles, last_checked_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        """, (revision_id, law_id, revision_date, prev_version, new_version,
+              prev_content, new_content, changed_articles))
+
+        conn.commit()
+        return True
+    except Exception as e:
+        print(f"❌ 법률 개정 이력 저장 실패: {e}")
+        return False
+    finally:
+        conn.close()
+
+def get_law_revisions(law_id: str = None, processed: bool = None) -> List[Dict]:
+    """법률 개정 이력 조회"""
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+
+    try:
+        if law_id and processed is not None:
+            cursor.execute("""
+                SELECT * FROM law_revision_history
+                WHERE law_id = ? AND processed = ?
+                ORDER BY detection_time DESC
+            """, (law_id, processed))
+        elif law_id:
+            cursor.execute("""
+                SELECT * FROM law_revision_history
+                WHERE law_id = ?
+                ORDER BY detection_time DESC
+            """, (law_id,))
+        else:
+            cursor.execute("SELECT * FROM law_revision_history ORDER BY detection_time DESC")
+
+        rows = cursor.fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+def save_law_contract_impact(impact_id: str, revision_id: str, contract_id: str,
+                           impact_level: str, affected_clauses: str,
+                           description: str, recommendation: str) -> bool:
+    """법률-계약서 영향 분석 저장"""
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute("""
+            INSERT INTO law_contract_impact
+            (impact_id, revision_id, contract_id, impact_level, affected_clauses,
+             description, recommendation, analysis_status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')
+        """, (impact_id, revision_id, contract_id, impact_level, affected_clauses,
+              description, recommendation))
+
+        conn.commit()
+        return True
+    except Exception as e:
+        print(f"❌ 영향 분석 저장 실패: {e}")
+        return False
+    finally:
+        conn.close()
+
+def get_law_contract_impacts(revision_id: str = None, contract_id: str = None) -> List[Dict]:
+    """법률-계약서 영향 조회"""
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+
+    try:
+        if revision_id:
+            cursor.execute("""
+                SELECT * FROM law_contract_impact
+                WHERE revision_id = ?
+                ORDER BY created_at DESC
+            """, (revision_id,))
+        elif contract_id:
+            cursor.execute("""
+                SELECT * FROM law_contract_impact
+                WHERE contract_id = ?
+                ORDER BY created_at DESC
+            """, (contract_id,))
+        else:
+            cursor.execute("SELECT * FROM law_contract_impact ORDER BY created_at DESC")
+
+        rows = cursor.fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+def save_notification(notification_id: str, notification_type: str, title: str,
+                     message: str, related_law_id: str = None,
+                     related_contract_id: str = None) -> bool:
+    """사용자 알림 저장"""
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute("""
+            INSERT INTO notifications
+            (notification_id, notification_type, title, message,
+             related_law_id, related_contract_id, status)
+            VALUES (?, ?, ?, ?, ?, ?, 'unread')
+        """, (notification_id, notification_type, title, message,
+              related_law_id, related_contract_id))
+
+        conn.commit()
+        return True
+    except Exception as e:
+        print(f"❌ 알림 저장 실패: {e}")
+        return False
+    finally:
+        conn.close()
+
+def get_notifications(status: str = None, unread_only: bool = False) -> List[Dict]:
+    """알림 조회"""
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+
+    try:
+        if unread_only:
+            cursor.execute("SELECT * FROM notifications WHERE status = 'unread' ORDER BY created_at DESC")
+        elif status:
+            cursor.execute("SELECT * FROM notifications WHERE status = ? ORDER BY created_at DESC", (status,))
+        else:
+            cursor.execute("SELECT * FROM notifications ORDER BY created_at DESC")
+
+        rows = cursor.fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+def mark_notification_as_read(notification_id: str) -> bool:
+    """알림 읽음 처리"""
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute("""
+            UPDATE notifications
+            SET status = 'read', read_at = CURRENT_TIMESTAMP
+            WHERE notification_id = ?
+        """, (notification_id,))
+
+        conn.commit()
+        return True
+    except Exception as e:
+        print(f"❌ 알림 업데이트 실패: {e}")
         return False
     finally:
         conn.close()

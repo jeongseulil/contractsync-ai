@@ -448,6 +448,8 @@ def simulate_new_contract(contract_a: Dict, contract_b: Dict,
 
 def extract_contract_clauses(contract: Dict) -> Dict:
     """계약 조항 추출"""
+    import json
+
     clauses = {}
 
     # 기본 조항
@@ -465,16 +467,25 @@ def extract_contract_clauses(contract: Dict) -> Dict:
         '기간': f"{days_between(parse_date(contract.get('start_date')), parse_date(contract.get('end_date')))}일" if contract.get('start_date') and contract.get('end_date') else 'N/A',
     }
 
+    # raw_data 파싱
+    raw_data = contract.get('raw_data', {})
+    if isinstance(raw_data, str):
+        try:
+            raw_data = json.loads(raw_data)
+        except:
+            raw_data = {}
+
     # 권리 조항
-    rights_info = contract.get('raw_data', {}).get('ip_ownership', 'N/A')
+    rights_info = raw_data.get('ip_ownership', 'N/A') if isinstance(raw_data, dict) else 'N/A'
     clauses['권리'] = {
         'IP소유권': rights_info,
         '독점권': '포함' if contract.get('exclusivity_clause') else '미포함',
     }
 
     # 의무 조항
+    confidentiality = raw_data.get('confidentiality', False) if isinstance(raw_data, dict) else False
     clauses['의무'] = {
-        '비밀유지': '의무' if contract.get('raw_data', {}).get('confidentiality') else '미명시',
+        '비밀유지': '의무' if confidentiality else '미명시',
         '경업금지': '포함' if contract.get('non_compete_clause') else '미포함',
     }
 
@@ -488,6 +499,8 @@ def extract_contract_clauses(contract: Dict) -> Dict:
 
 def calculate_risk_score(contract: Dict, conflicts_count: int) -> Dict:
     """위험도 계산"""
+    import json
+
     risk_score = 0
     factors = []
 
@@ -522,7 +535,14 @@ def calculate_risk_score(contract: Dict, conflicts_count: int) -> Dict:
         factors.append(f"충돌 {conflicts_count}건")
 
     # IP 권리 미명시면 위험
-    if not contract.get('raw_data', {}).get('ip_ownership'):
+    raw_data = contract.get('raw_data', {})
+    if isinstance(raw_data, str):
+        try:
+            raw_data = json.loads(raw_data)
+        except:
+            raw_data = {}
+
+    if isinstance(raw_data, dict) and not raw_data.get('ip_ownership'):
         risk_score += 15
         factors.append("IP 권리 미명시")
 
@@ -542,6 +562,8 @@ def calculate_risk_score(contract: Dict, conflicts_count: int) -> Dict:
 
 def suggest_contract_improvements(contract: Dict, conflicts: List) -> List:
     """계약 개선 제안"""
+    import json
+
     suggestions = []
 
     # 기간 관련 제안
@@ -553,8 +575,16 @@ def suggest_contract_improvements(contract: Dict, conflicts: List) -> List:
         elif duration > 730:
             suggestions.append("⚠️ 계약 기간이 너무 깁니다. 연단위 갱신 조항 추가를 권장합니다.")
 
+    # raw_data 파싱
+    raw_data = contract.get('raw_data', {})
+    if isinstance(raw_data, str):
+        try:
+            raw_data = json.loads(raw_data)
+        except:
+            raw_data = {}
+
     # IP 권리 제안
-    if not contract.get('raw_data', {}).get('ip_ownership'):
+    if isinstance(raw_data, dict) and not raw_data.get('ip_ownership'):
         suggestions.append("💡 IP 소유권을 명확히 명시하세요. (발주자/수행사 중 선택)")
 
     # 독점권 제안
@@ -562,7 +592,7 @@ def suggest_contract_improvements(contract: Dict, conflicts: List) -> List:
         suggestions.append("💡 독점권 기간을 명확히 정의하고 예외 조항을 포함하세요.")
 
     # 비밀유지 제안
-    if not contract.get('raw_data', {}).get('confidentiality'):
+    if isinstance(raw_data, dict) and not raw_data.get('confidentiality'):
         suggestions.append("💡 비밀유지 조항을 추가하여 정보 보호를 강화하세요.")
 
     # 충돌 관련 제안

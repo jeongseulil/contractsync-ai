@@ -1,6 +1,7 @@
 from datetime import datetime
 from typing import Dict, List, Tuple, Optional
 import uuid
+import json
 
 def parse_date(date_str: str) -> datetime:
     """날짜 문자열을 datetime으로 변환"""
@@ -16,6 +17,52 @@ def days_between(d1: datetime, d2: datetime) -> int:
     if not d1 or not d2:
         return 0
     return abs((d2 - d1).days)
+
+def safe_get_raw_data(contract: Dict) -> Dict:
+    """raw_data를 안전하게 추출하고 dict로 정규화
+
+    raw_data가 dict, JSON 문자열, 일반 문자열, None인 경우를 모두 처리
+    """
+    raw_data = contract.get('raw_data', {})
+
+    # None 처리
+    if raw_data is None:
+        return {}
+
+    # 이미 dict인 경우
+    if isinstance(raw_data, dict):
+        return raw_data
+
+    # 문자열인 경우
+    if isinstance(raw_data, str):
+        # 빈 문자열
+        if not raw_data:
+            return {}
+
+        # JSON 문자열인지 확인
+        try:
+            parsed = json.loads(raw_data)
+            if isinstance(parsed, dict):
+                return parsed
+        except (json.JSONDecodeError, ValueError):
+            pass
+
+        # 일반 문자열인 경우 content 필드로 감싸기
+        return {'content': raw_data}
+
+    # 그 외의 경우
+    return {}
+
+def safe_get_content(contract: Dict) -> str:
+    """계약서의 content 필드를 안전하게 추출"""
+    raw_data = safe_get_raw_data(contract)
+    content = raw_data.get('content', '')
+
+    if isinstance(content, str):
+        return content
+
+    # content가 string이 아닌 경우 문자열로 변환
+    return str(content) if content else ''
 
 class ContractTransactionAnalyzer:
     """거래 관계 분석 엔진"""
@@ -53,7 +100,7 @@ class ContractTransactionAnalyzer:
 
     def _extract_transaction_target(self, contract: Dict) -> Dict:
         """거래 대상 및 목적 추출"""
-        content = contract.get('raw_data', {}).get('content', '')
+        content = safe_get_content(contract)
 
         return {
             'purpose': self._find_purpose_in_content(content),
@@ -72,7 +119,7 @@ class ContractTransactionAnalyzer:
 
     def _extract_payment_condition(self, contract: Dict) -> Dict:
         """지급 조건 추출"""
-        content = contract.get('raw_data', {}).get('content', '')
+        content = safe_get_content(contract)
         payment_info = {
             'terms': self._find_payment_terms_in_content(content),
             'timing': self._find_payment_timing_in_content(content),
@@ -103,7 +150,7 @@ class ContractTransactionAnalyzer:
     def _extract_rights(self, contract: Dict) -> List[str]:
         """권리 추출"""
         rights = []
-        content = contract.get('raw_data', {}).get('content', '').lower()
+        content = safe_get_content(contract).lower()
 
         if '권리' in content or '사용권' in content:
             rights.append('사용권')
@@ -117,7 +164,7 @@ class ContractTransactionAnalyzer:
     def _extract_obligations(self, contract: Dict) -> List[str]:
         """의무 추출"""
         obligations = []
-        content = contract.get('raw_data', {}).get('content', '').lower()
+        content = safe_get_content(contract).lower()
 
         if '의무' in content:
             obligations.append('계약상 의무')
@@ -131,7 +178,7 @@ class ContractTransactionAnalyzer:
     def _extract_ip_rights(self, contract: Dict) -> Dict:
         """저작권, 소유권 추출"""
         ip_ownership = contract.get('ip_ownership', 'N/A')
-        content = contract.get('raw_data', {}).get('content', '').lower()
+        content = safe_get_content(contract).lower()
 
         return {
             'copyright_owner': ip_ownership,
@@ -142,7 +189,7 @@ class ContractTransactionAnalyzer:
 
     def _extract_exclusivity_terms(self, contract: Dict) -> Dict:
         """독점권 및 경업금지 추출"""
-        content = contract.get('raw_data', {}).get('content', '').lower()
+        content = safe_get_content(contract).lower()
 
         return {
             'exclusivity': contract.get('exclusivity_clause', False),
@@ -165,7 +212,7 @@ class ContractTransactionAnalyzer:
 
     def _extract_termination_terms(self, contract: Dict) -> Dict:
         """계약 해지, 위약금, 손해배상 추출"""
-        content = contract.get('raw_data', {}).get('content', '').lower()
+        content = safe_get_content(contract).lower()
 
         return {
             'termination_allowed': '해지' in content or '중단' in content,
@@ -448,8 +495,6 @@ def simulate_new_contract(contract_a: Dict, contract_b: Dict,
 
 def extract_contract_clauses(contract: Dict) -> Dict:
     """계약 조항 추출"""
-    import json
-
     clauses = {}
 
     # 기본 조항
@@ -467,23 +512,18 @@ def extract_contract_clauses(contract: Dict) -> Dict:
         '기간': f"{days_between(parse_date(contract.get('start_date')), parse_date(contract.get('end_date')))}일" if contract.get('start_date') and contract.get('end_date') else 'N/A',
     }
 
-    # raw_data 파싱
-    raw_data = contract.get('raw_data', {})
-    if isinstance(raw_data, str):
-        try:
-            raw_data = json.loads(raw_data)
-        except:
-            raw_data = {}
+    # raw_data 안전 처리
+    raw_data = safe_get_raw_data(contract)
 
     # 권리 조항
-    rights_info = raw_data.get('ip_ownership', 'N/A') if isinstance(raw_data, dict) else 'N/A'
+    rights_info = raw_data.get('ip_ownership', 'N/A')
     clauses['권리'] = {
         'IP소유권': rights_info,
         '독점권': '포함' if contract.get('exclusivity_clause') else '미포함',
     }
 
     # 의무 조항
-    confidentiality = raw_data.get('confidentiality', False) if isinstance(raw_data, dict) else False
+    confidentiality = raw_data.get('confidentiality', False)
     clauses['의무'] = {
         '비밀유지': '의무' if confidentiality else '미명시',
         '경업금지': '포함' if contract.get('non_compete_clause') else '미포함',
@@ -499,8 +539,6 @@ def extract_contract_clauses(contract: Dict) -> Dict:
 
 def calculate_risk_score(contract: Dict, conflicts_count: int) -> Dict:
     """위험도 계산"""
-    import json
-
     risk_score = 0
     factors = []
 
@@ -535,14 +573,8 @@ def calculate_risk_score(contract: Dict, conflicts_count: int) -> Dict:
         factors.append(f"충돌 {conflicts_count}건")
 
     # IP 권리 미명시면 위험
-    raw_data = contract.get('raw_data', {})
-    if isinstance(raw_data, str):
-        try:
-            raw_data = json.loads(raw_data)
-        except:
-            raw_data = {}
-
-    if isinstance(raw_data, dict) and not raw_data.get('ip_ownership'):
+    raw_data = safe_get_raw_data(contract)
+    if not raw_data.get('ip_ownership'):
         risk_score += 15
         factors.append("IP 권리 미명시")
 
@@ -562,8 +594,6 @@ def calculate_risk_score(contract: Dict, conflicts_count: int) -> Dict:
 
 def suggest_contract_improvements(contract: Dict, conflicts: List) -> List:
     """계약 개선 제안"""
-    import json
-
     suggestions = []
 
     # 기간 관련 제안
@@ -575,16 +605,11 @@ def suggest_contract_improvements(contract: Dict, conflicts: List) -> List:
         elif duration > 730:
             suggestions.append("⚠️ 계약 기간이 너무 깁니다. 연단위 갱신 조항 추가를 권장합니다.")
 
-    # raw_data 파싱
-    raw_data = contract.get('raw_data', {})
-    if isinstance(raw_data, str):
-        try:
-            raw_data = json.loads(raw_data)
-        except:
-            raw_data = {}
+    # raw_data 안전 처리
+    raw_data = safe_get_raw_data(contract)
 
     # IP 권리 제안
-    if isinstance(raw_data, dict) and not raw_data.get('ip_ownership'):
+    if not raw_data.get('ip_ownership'):
         suggestions.append("💡 IP 소유권을 명확히 명시하세요. (발주자/수행사 중 선택)")
 
     # 독점권 제안
@@ -592,7 +617,7 @@ def suggest_contract_improvements(contract: Dict, conflicts: List) -> List:
         suggestions.append("💡 독점권 기간을 명확히 정의하고 예외 조항을 포함하세요.")
 
     # 비밀유지 제안
-    if isinstance(raw_data, dict) and not raw_data.get('confidentiality'):
+    if not raw_data.get('confidentiality'):
         suggestions.append("💡 비밀유지 조항을 추가하여 정보 보호를 강화하세요.")
 
     # 충돌 관련 제안
@@ -628,21 +653,15 @@ def identify_affected_contracts(law_revision: Dict, all_contracts: List[Dict]) -
 
     for contract in all_contracts:
         contract_id = contract.get('contract_id', '')
-        raw_data = contract.get('raw_data', {})
-
-        # raw_data가 문자열이면 파싱
-        if isinstance(raw_data, str):
-            import json
-            try:
-                raw_data = json.loads(raw_data)
-            except:
-                raw_data = {}
+        raw_data = safe_get_raw_data(contract)
 
         # 계약서 내용에서 관련 키워드 검색
+        # raw_data와 contract를 함께 검색
+        content = safe_get_content(contract).lower()
         contract_text = str(contract).lower()
 
         for keyword in keywords:
-            if keyword.lower() in contract_text:
+            if keyword.lower() in contract_text or keyword.lower() in content:
                 if contract_id not in affected_contract_ids:
                     affected_contract_ids.append(contract_id)
                 break

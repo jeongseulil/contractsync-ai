@@ -161,10 +161,9 @@ elif menu == "📁 계약서 등록":
 
                 with col3:
                     if st.button("⬇️", key=f"dl_{cid}", help="다운로드", use_container_width=True):
-                        # 계약서 데이터 다운로드
-                        raw_data = contract.get('raw_data', {})
-                        if isinstance(raw_data, str):
-                            raw_data = json.loads(raw_data)
+                        # 계약서 데이터 다운로드 (안전한 형식 처리)
+                        from algorithms import safe_get_raw_data
+                        raw_data = safe_get_raw_data(contract)
 
                         st.download_button(
                             label="📥 다운로드",

@@ -66,7 +66,6 @@ with st.sidebar:
         "⚠️  충돌 분석",
         "💼 거래 분석",
         "🎯 시뮬레이션",
-        "⚖️ 법률 검색",
         "📜 법률 개정",
         "📋 보고서",
         "🛠️ 설정"
@@ -851,71 +850,7 @@ elif menu == "📜 법률 개정":
                 st.success(f"✅ {len(st.session_state.contracts)}개 계약서 재검증 완료")
                 st.info("📌 새로운 법률 위험이 없습니다.")
 
-# 8. 법률 검색
-elif menu == "⚖️ 법률 검색":
-    st.header("⚖️ 법률 검색 (법제처 API)")
-
-    law_api = get_law_api()
-
-    st.markdown("**상태**: ✓ 법제처 OPEN API 연동")
-
-    st.divider()
-
-    # 법령 검색
-    st.subheader("법령 검색")
-    col1, col2 = st.columns(2)
-    with col1:
-        law_name = st.selectbox(
-            "법령 선택",
-            ["민법", "근로기준법", "저작권법", "약관의 규제에 관한 법률", "부정경쟁방지 및 영업비밀보호에 관한 법률"]
-        )
-    with col2:
-        keyword = st.text_input("검색 키워드 (선택)", "")
-
-    if st.button("🔍 검색", use_container_width=True):
-        results = law_api.search_law(law_name, keyword)
-
-        st.markdown(f"**검색 결과**: {len(results)}개")
-
-        for result in results:
-            with st.expander(result['title']):
-                st.write(f"**내용**: {result['content']}")
-                col1, col2, col3 = st.columns(3)
-                with col1:
-                    st.write(f"**출처**: {result['source']}")
-                with col2:
-                    st.write(f"**시행일**: {result.get('prom_date', '정보 없음')}")
-                with col3:
-                    st.write(f"**신뢰도**: {result.get('relevance', 0.0):.2%}")
-
-    st.divider()
-
-    # 충돌 유형별 관련 법령
-    st.subheader("충돌 유형별 관련 법령")
-    conflict_type = st.selectbox(
-        "충돌 유형",
-        ["계약기간 중복", "지식재산권 중복", "비밀유지 의무 충돌", "불공정 약관"]
-    )
-
-    if st.button("📋 관련 법령 조회", use_container_width=True):
-        related_laws = law_api.get_conflict_related_laws(conflict_type)
-        st.markdown(f"**{conflict_type} 관련 법령**: {len(related_laws)}개")
-
-        for law in related_laws:
-            with st.expander(law['title']):
-                st.write(law['content'])
-
-    st.divider()
-
-    # 법률 개정 정보
-    st.subheader("최근 개정 정보")
-    for law_name in ["민법", "근로기준법"]:
-        update_info = law_api.check_law_update(law_name)
-        with st.expander(f"📅 {law_name} - {update_info.get('last_update', '정보 없음')}"):
-            for change in update_info.get('changes', []):
-                st.write(f"• {change}")
-
-# 9. 보고서
+# 8. 보고서
 elif menu == "📋 보고서":
     st.header("📋 분석 보고서")
 
@@ -1039,7 +974,7 @@ elif menu == "📋 보고서":
     else:
         st.info("📌 분석 결과가 없습니다.")
 
-# 10. 설정
+# 9. 설정
 elif menu == "🛠️ 설정":
     st.header("🛠️ 설정")
 

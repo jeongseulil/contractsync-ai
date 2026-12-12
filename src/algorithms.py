@@ -2,7 +2,17 @@ from datetime import datetime
 from typing import Dict, List, Tuple, Optional
 import uuid
 import json
-from schemas import normalize_analysis_result, normalize_rights, normalize_obligations, normalize_amount
+from pathlib import Path
+import sys
+
+# schemas 모듈 import 처리
+try:
+    from schemas import normalize_analysis_result, normalize_rights, normalize_obligations, normalize_amount
+except ImportError:
+    # 테스트 환경에서의 import
+    sys.path.insert(0, str(Path(__file__).parent))
+    from schemas import normalize_analysis_result, normalize_rights, normalize_obligations, normalize_amount
+
 import logging
 
 logger = logging.getLogger(__name__)

@@ -2,6 +2,21 @@
 from typing import Dict, List, Any, Optional, Union
 import json
 
+# 충돌 유형 공통 스키마
+CONFLICT_TYPES = {
+    'ip_ownership': '지식재산권 귀속 충돌',
+    'exclusivity': '독점 공급 충돌',
+    'confidentiality': '비밀유지 의무 충돌',
+    'third_party': '제3자 제공 제한 충돌',
+    'rights_obligation': '권리 및 의무 충돌',
+    'delivery_schedule': '납품 일정 충돌',
+    'maintenance': '유지보수 조건 충돌',
+    'payment': '계약금액 및 지급 조건 충돌',
+    'termination': '계약 해지 조건 충돌',
+    'legal_risk': '법률 위반 가능성',
+    'period_overlap': '계약기간 중복 정보'
+}
+
 # 분석 결과의 통일된 스키마
 ContractAnalysisSchema = {
     'contract_id': str,

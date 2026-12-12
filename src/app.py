@@ -16,6 +16,8 @@ from law_api import get_law_api
 from law_monitor import LawMonitor
 from law_integration import get_law_integration
 from aws_integration import get_kb_cached
+from pdf_reporter import generate_pdf_report
+from conflict_resolver import generate_conflict_resolution
 
 # 페이지 설정
 st.set_page_config(
@@ -889,18 +891,10 @@ elif menu == "📋 보고서":
 
         st.divider()
 
-        # 계약기간 그래프
-        # 금전 거래 흐름도
-        st.markdown("### 💰 금전 거래 흐름")
-        fig_sankey = create_cash_flow_chart(st.session_state.contracts)
-        st.plotly_chart(fig_sankey, use_container_width=True, key="cash_flow")
-
-        st.divider()
-
         # 다운로드 옵션
         st.subheader("📥 보고서 다운로드")
 
-        col1, col2 = st.columns(2)
+        col1, col2, col3 = st.columns(3)
         with col1:
             st.download_button(
                 label="📄 JSON 형식",
@@ -955,6 +949,23 @@ elif menu == "📋 보고서":
                 mime="text/html",
                 use_container_width=True
             )
+
+        with col3:
+            try:
+                pdf_buffer = generate_pdf_report(
+                    st.session_state.contracts,
+                    st.session_state.conflicts,
+                    report
+                )
+                st.download_button(
+                    label="📑 PDF 형식",
+                    data=pdf_buffer.getvalue(),
+                    file_name=f"report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
+                    mime="application/pdf",
+                    use_container_width=True
+                )
+            except Exception as e:
+                st.error(f"PDF 생성 오류: {str(e)}")
 
     else:
         st.info("📌 분석 결과가 없습니다.")

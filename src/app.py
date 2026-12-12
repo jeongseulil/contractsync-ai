@@ -23,6 +23,7 @@ from aws_integration import get_kb_cached
 from pdf_reporter import generate_pdf_report
 from conflict_resolver import generate_conflict_resolution
 from conflict_types import normalize_conflict_type, filter_real_conflicts
+from conflict_analysis import RealConflictAnalyzer, analyze_all_contract_pairs
 
 # 페이지 설정
 st.set_page_config(
@@ -475,11 +476,15 @@ elif menu == "🔍 계약서 비교":
 
             # 충돌 탐지
             detector = ConflictDetector()
-            conflicts = detector.detect_all_conflicts(contract_a_data, contract_b_data)
+            all_conflicts = detector.detect_all_conflicts(contract_a_data, contract_b_data)
 
-            # DB 저장
+            # 실질적 충돌만 필터링 (기간 중복 등 정보성 충돌 제외)
+            analyzer = RealConflictAnalyzer()
+            real_conflicts = analyzer.filter_real_conflicts(all_conflicts, contract_a_data, contract_b_data)
+
+            # DB 저장 (실질적 충돌만)
             clear_conflicts_for_pair(contract_a, contract_b)
-            for conflict in conflicts:
+            for conflict in real_conflicts:
                 conflict_id = f"CONFLICT_{uuid.uuid4().hex[:8].upper()}"
                 save_conflict(
                     conflict_id,
@@ -493,7 +498,11 @@ elif menu == "🔍 계약서 비교":
 
             st.session_state.conflicts = get_conflicts()
 
-            st.success(f"✅ 분석 완료: {len(conflicts)}개 충돌 탐지")
+            info_conflict_count = len(all_conflicts) - len(real_conflicts)
+            if real_conflicts:
+                st.success(f"✅ 분석 완료: {len(real_conflicts)}개 실질적 충돌 탐지 (정보성 충돌 {info_conflict_count}개 제외)")
+            else:
+                st.info(f"ℹ️ 분석 완료: 실질적 충돌 없음 (정보성 충돌 {info_conflict_count}개 제외)")
 
             if conflicts:
                 st.subheader("⚠️ 탐지된 충돌")

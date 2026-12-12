@@ -63,9 +63,19 @@ class AWSKnowledgeBase:
         except Exception as e:
             result['errors'].append(f"S3 연결 오류: {str(e)}")
 
-        # Kendra (KB) 테스트
+        # Kendra (KB) 테스트 - Bedrock Agents Runtime 사용
         try:
-            self.kendra_client.describe_index(Id=self.kb_id)
+            bedrock_runtime = boto3.client('bedrock-agent-runtime', region_name=self.region)
+            # 간단한 테스트 쿼리로 KB 연결 확인
+            test_response = bedrock_runtime.retrieve(
+                knowledgeBaseId=self.kb_id,
+                retrievalQuery={'text': '테스트'},
+                retrievalConfiguration={
+                    'vectorSearchConfiguration': {
+                        'numberOfResults': 1
+                    }
+                }
+            )
             result['kb_connection'] = True
         except ClientError as e:
             result['errors'].append(f"Knowledge Base 연결 실패: {str(e)}")

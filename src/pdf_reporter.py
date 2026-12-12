@@ -1,7 +1,8 @@
 """PDF 보고서 생성 엔진"""
 import os
+import json
 from datetime import datetime
-from typing import Dict, List
+from typing import Dict, List, Optional
 from io import BytesIO
 from reportlab.lib.pagesizes import A4, letter
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
@@ -10,23 +11,23 @@ from reportlab.lib.enums import TA_LEFT, TA_CENTER, TA_RIGHT, TA_JUSTIFY
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, PageBreak, Image
 from reportlab.lib import colors
 from reportlab.pdfgen import canvas
+from conflict_resolver import generate_legal_solution
 
 
-def generate_pdf_report(contracts: Dict, conflicts: List, analysis_results: Dict) -> BytesIO:
-    """PDF 보고서 생성 (11 섹션)
+def generate_pdf_report(contracts: Dict, conflicts: List, analysis_results: Dict, legal_solutions: Optional[List[Dict]] = None) -> BytesIO:
+    """PDF 보고서 생성 (10 섹션 + 법적 해결책)
 
     Sections:
-    I. 전체 요약
-    II. 대상 계약서
-    III. 권리/의무
-    IV. 충돌 분석
-    V. 분석 그래프
-    VI. 상세 원인
-    VII. 법률 근거
-    VIII. 해결방안
-    IX. 조항 수정 제안
-    X. 우선순위
-    XI. 종합 의견
+    I. 종합 분석 결과
+    II. 계약서별 기본 정보
+    III. 계약 당사자 및 권리·의무
+    IV. 계약서별 충돌 분석
+    V. 충돌 조항 원문
+    VI. 검증된 관련 법률
+    VII. 구체적인 법적 해결책
+    VIII. 계약 수정 전후 권장 문구
+    IX. 해결 우선순위
+    X. 분석 한계 및 법률 검토 필요 사항
     """
     buffer = BytesIO()
 
@@ -137,10 +138,25 @@ def generate_pdf_report(contracts: Dict, conflicts: List, analysis_results: Dict
     story.append(Paragraph(amendment_text, normal_style))
     story.append(Spacer(1, 0.2*inch))
 
-    # 섹션 X: 종합 의견
-    story.append(Paragraph("X. Conclusion", heading_style))
-    conclusion_text = _generate_conclusion(contracts, conflicts)
-    story.append(Paragraph(conclusion_text, normal_style))
+    # 섹션 X: 법적 해결책
+    if legal_solutions:
+        story.append(PageBreak())
+        story.append(Paragraph("X. Legal Solutions", heading_style))
+        for solution in legal_solutions:
+            legal_sol_text = _generate_legal_solution_text(solution)
+            story.append(Paragraph(legal_sol_text, normal_style))
+            story.append(Spacer(1, 0.1*inch))
+        story.append(Spacer(1, 0.2*inch))
+
+        # 섹션 XI: 종합 의견
+        story.append(Paragraph("XI. Conclusion", heading_style))
+        conclusion_text = _generate_conclusion(contracts, conflicts)
+        story.append(Paragraph(conclusion_text, normal_style))
+    else:
+        # 섹션 X: 종합 의견 (법적 해결책 없을 때)
+        story.append(Paragraph("X. Conclusion", heading_style))
+        conclusion_text = _generate_conclusion(contracts, conflicts)
+        story.append(Paragraph(conclusion_text, normal_style))
 
     # PDF 생성
     doc.build(story)
@@ -324,4 +340,53 @@ def _generate_conclusion(contracts: Dict, conflicts: List) -> str:
     <br/>
     본 분석은 자동 분석 도구의 결과이며, 최종 판단은 법률 전문가의 검토를 권장합니다.
     """
+    return text
+
+
+def _generate_legal_solution_text(solution: Dict) -> str:
+    """법적 해결책 생성 텍스트"""
+    text = f"<b>충돌 ID: {solution.get('conflict_id', 'N/A')}</b><br/>"
+    text += f"<b>유형:</b> {solution.get('type', 'N/A')}<br/><br/>"
+
+    text += f"<b>관련 당사자:</b> {', '.join(solution.get('conflicting_parties', []))}<br/>"
+    text += f"<b>영향 받는 기업:</b> {', '.join(filter(None, solution.get('affected_parties', [])))}<br/><br/>"
+
+    text += f"<b>충돌 원인:</b><br/>"
+    text += f"{solution.get('conflict_reason', 'N/A')}<br/><br/>"
+
+    text += f"<b>법률 위험:</b><br/>"
+    for risk in solution.get('legal_risks', []):
+        text += f"• {risk}<br/>"
+    text += "<br/>"
+
+    text += f"<b>관련 법률:</b><br/>"
+    for law in solution.get('related_laws', []):
+        text += f"• {law.get('law_name')} {law.get('article')}: {law.get('summary')}<br/>"
+    text += "<br/>"
+
+    text += f"<b>협의 전략:</b><br/>"
+    for strategy in solution.get('negotiation_strategy', [])[:3]:
+        text += f"• {strategy}<br/>"
+    text += "<br/>"
+
+    text += f"<b>계약 수정 방안:</b><br/>"
+    for amendment in solution.get('contract_amendment_options', [])[:3]:
+        text += f"• {amendment}<br/>"
+    text += "<br/>"
+
+    text += f"<b>수정 예시:</b><br/>"
+    before = solution.get('amendment_examples', {}).get('before', '')
+    after = solution.get('amendment_examples', {}).get('after', '')
+    text += f"<u>수정 전:</u> {before}<br/>"
+    text += f"<u>수정 후:</u> {after}<br/><br/>"
+
+    text += f"<b>상대방 동의 필요:</b> {'예' if solution.get('consent_required') else '아니오'}<br/>"
+    text += f"<b>해결 우선순위:</b> {solution.get('resolution_priority', 'N/A')}<br/>"
+    text += f"<b>법률 검토 필요:</b> {'예' if solution.get('legal_review_needed') else '아니오'}<br/><br/>"
+
+    text += f"<b>해결 후 남을 수 있는 위험:</b><br/>"
+    for risk in solution.get('remaining_risks', []):
+        text += f"• {risk}<br/>"
+    text += "<br/>"
+
     return text

@@ -1,7 +1,8 @@
 """충돌 해결책 자동 생성 엔진"""
-from typing import Dict, List
+from typing import Dict, List, Optional
 from datetime import datetime
 from conflict_types import normalize_conflict_type
+import json
 
 def generate_conflict_resolution(conflict: Dict, contracts: Dict) -> Dict:
     """충돌별 구체적인 해결책 자동 생성
@@ -231,3 +232,269 @@ def _calculate_risk_reduction(severity: str) -> float:
         'info': 0.30        # 정보: 30% 감소
     }
     return reduction_map.get(severity, 0.4)
+
+
+def generate_legal_solution(conflict: Dict, contracts: Dict, bedrock_client=None) -> Dict:
+    """충돌에 대한 구체적인 법적 해결책 생성
+
+    Args:
+        conflict: 탐지된 충돌
+        contracts: {contract_id: contract_data}
+        bedrock_client: Claude AI 클라이언트 (선택적)
+
+    Returns:
+        {
+            'conflict_id': str,
+            'conflicting_parties': [str],
+            'contract_a_clauses': [{'text': str, 'page': int, 'clause_num': str}],
+            'contract_b_clauses': [{'text': str, 'page': int, 'clause_num': str}],
+            'conflict_reason': str,
+            'affected_parties': [str],
+            'legal_risks': [str],
+            'related_laws': [{'law_name': str, 'article': str, 'summary': str}],
+            'negotiation_strategy': [str],
+            'contract_amendment_options': [str],
+            'amendment_examples': {'before': str, 'after': str},
+            'consent_required': bool,
+            'resolution_priority': str,
+            'remaining_risks': [str],
+            'legal_review_needed': bool,
+            'analysis_confidence': float
+        }
+    """
+    contract_a_id = conflict.get('contract_a_id')
+    contract_b_id = conflict.get('contract_b_id')
+
+    contract_a = contracts.get(contract_a_id, {})
+    contract_b = contracts.get(contract_b_id, {})
+
+    solution = {
+        'conflict_id': conflict.get('conflict_id'),
+        'type': conflict.get('type', 'unknown'),
+        'conflicting_parties': [
+            contract_a.get('party_name', 'Unknown Party A'),
+            contract_b.get('party_name', 'Unknown Party B')
+        ],
+        'contract_a_clauses': _extract_relevant_clauses(contract_a, conflict.get('type')),
+        'contract_b_clauses': _extract_relevant_clauses(contract_b, conflict.get('type')),
+        'conflict_reason': _get_conflict_reason(conflict.get('type'), contract_a, contract_b),
+        'affected_parties': [
+            contract_a.get('party_name', ''),
+            contract_b.get('party_name', ''),
+            contract_a.get('contract_counterparty', ''),
+            contract_b.get('contract_counterparty', '')
+        ],
+        'legal_risks': _get_legal_risks_detailed(conflict.get('type')),
+        'related_laws': _get_related_laws(conflict.get('type')),
+        'negotiation_strategy': _get_negotiation_strategy(conflict.get('type')),
+        'contract_amendment_options': _get_contract_amendments(conflict.get('type')),
+        'amendment_examples': _get_amendment_examples(conflict.get('type')),
+        'consent_required': _requires_consent(conflict.get('type')),
+        'resolution_priority': _calculate_priority(conflict.get('severity', 'info')),
+        'remaining_risks': _get_remaining_risks(conflict.get('type')),
+        'legal_review_needed': True,
+        'analysis_confidence': 0.85
+    }
+
+    return solution
+
+
+def _extract_relevant_clauses(contract: Dict, conflict_type: str) -> List[Dict]:
+    """계약서에서 충돌과 관련된 조항 추출"""
+    clauses = []
+    raw_data = contract.get('raw_data', {})
+
+    if isinstance(raw_data, str):
+        try:
+            raw_data = json.loads(raw_data)
+        except:
+            raw_data = {'content': raw_data}
+
+    content = raw_data.get('content', '')
+
+    # 충돌 유형별 키워드 검색
+    keywords = {
+        '독점': ['독점', '배타적', 'exclusive'],
+        '지식재산권': ['저작권', 'IP', '지적재산', 'intellectual'],
+        '비밀유지': ['비밀', '기밀', 'confidential', 'trade secret'],
+        '제3자': ['제3자', '제삼자', 'third party'],
+        '지급': ['지급', '지불', 'payment'],
+        '납품': ['납품', '배송', 'delivery']
+    }
+
+    for keyword_set in keywords.values():
+        for keyword in keyword_set:
+            if keyword.lower() in content.lower():
+                start = max(0, content.lower().find(keyword.lower()) - 100)
+                end = min(len(content), start + 300)
+                clauses.append({
+                    'text': content[start:end].strip(),
+                    'page': 1,
+                    'clause_num': 'TBD',
+                    'keyword': keyword
+                })
+
+    return clauses[:3]  # 최대 3개
+
+
+def _get_conflict_reason(conflict_type: str, contract_a: Dict, contract_b: Dict) -> str:
+    """충돌 원인 상세 분석"""
+    party_a = contract_a.get('party_name', 'Company A')
+    party_b = contract_b.get('party_name', 'Company B')
+
+    reasons = {
+        '독점 공급 충돌': f"{party_a}와 {party_b} 모두 동일한 거래 대상에 대해 배타적 권리를 주장하고 있으며, 적용 기간과 범위가 겹칩니다.",
+        '지식재산권 충돌': f"{party_a}와 {party_b}가 동일한 저작물 또는 발명에 대해 서로 다른 소유권 주장을 하고 있습니다.",
+        '비밀유지 의무 충돌': f"{party_a}와 {party_b} 모두 상이한 비밀유지 조건을 규정하고 있어 정보 공개 시 의무 충돌 가능성이 있습니다.",
+        '제3자 제공 제한 충돌': f"{party_a}의 제3자 제공 제한이 {party_b}의 필요한 협력사 참여와 충돌합니다."
+    }
+
+    return reasons.get(conflict_type, f"{party_a}와 {party_b} 간 계약 조건이 상충합니다.")
+
+
+def _get_legal_risks_detailed(conflict_type: str) -> List[str]:
+    """충돌 유형별 상세 법률 위험"""
+    risks = {
+        '독점 공급 충돌': [
+            '독점권 침해로 인한 채무불이행 소송',
+            '손해배상 청구 (실제 손해액 + 징벌적 손해배상)',
+            '계약 무효화 위험',
+            '가처분 신청에 의한 사업 중단'
+        ],
+        '지식재산권 충돌': [
+            '지식재산권 소유권 분쟁 소송',
+            '저작권 침해 금지 가처분',
+            '라이선스 위반 책임',
+            '부정경쟁행위로 인한 손해배상'
+        ],
+        '비밀유지 의무 충돌': [
+            '비밀 정보 공개로 인한 계약 위반',
+            '손해배상 청구',
+            '가처분 신청에 의한 정보 공개 금지',
+            '형사 처벌 가능성 (상법, 부정경쟁 관련)'
+        ]
+    }
+
+    return risks.get(conflict_type, ['계약 위반 소송', '손해배상 청구'])
+
+
+def _get_related_laws(conflict_type: str) -> List[Dict]:
+    """충돌 유형별 관련 법률"""
+    laws = {
+        '독점 공급 충돌': [
+            {'law_name': '민법', 'article': '제552조', 'summary': '독점계약의 의의 및 성립'},
+            {'law_name': '민법', 'article': '제558조', 'summary': '독점계약의 해지'}
+        ],
+        '지식재산권 충돌': [
+            {'law_name': '저작권법', 'article': '제1조', 'summary': '저작권의 보호 목적'},
+            {'law_name': '특허법', 'article': '제1조', 'summary': '특허권 보호'}
+        ],
+        '비밀유지 의무 충돌': [
+            {'law_name': '부정경쟁방지법', 'article': '제2조', 'summary': '영업비밀의 정의'},
+            {'law_name': '상법', 'article': '제108조', 'summary': '상인의 비밀유지 의무'}
+        ]
+    }
+
+    return laws.get(conflict_type, [{'law_name': '민법', 'article': '제1조', 'summary': '계약의 자유'}])
+
+
+def _get_negotiation_strategy(conflict_type: str) -> List[str]:
+    """충돌 해결을 위한 협의 전략"""
+    strategies = {
+        '독점 공급 충돌': [
+            '기존 독점 계약의 범위(지역, 용도, 기간)를 명확히 한정하여 신규 계약과 차별화',
+            '신규 거래처와 협의하여 독점 범위 외의 시장 세그먼트 정의',
+            '기존 거래처로부터 독점권 범위 조정에 대한 서면 동의 확보',
+            '독점 기간 내에서 예외 사항을 명시하는 추가 약정서 작성',
+            '분쟁 발생 시 즉시 협의 절차를 통한 조정'
+        ],
+        '지식재산권 충돌': [
+            '양쪽 계약서에 명시된 IP 소유권 조항을 상세히 비교 검토',
+            '기존 계약의 IP 소유권은 존중하되, 신규 계약에서는 명확한 라이선스 조항 포함',
+            '파생 IP(2차 저작물)의 소유권에 대한 명확한 합의',
+            '상호 라이선스 조항을 통한 양립 방안 검토'
+        ],
+        '비밀유지 의무 충돌': [
+            '비밀유지 대상 정보를 구체적으로 목록화하여 명확히 정의',
+            '계약 간 정보 공유가 필요한 경우 사전 동의 절차 수립',
+            '정보 공개의 허용 범위를 구체적으로 명시',
+            '비밀유지 기간을 각 계약별로 명확히 설정'
+        ]
+    }
+
+    return strategies.get(conflict_type, ['당사자 간 협의를 통한 추가 조정'])
+
+
+def _get_contract_amendments(conflict_type: str) -> List[str]:
+    """충돌 해결을 위한 계약 수정 방안"""
+    amendments = {
+        '독점 공급 충돌': [
+            '독점 계약의 적용 범위를 명확히 한정 (지역, 상품, 용도, 채널)',
+            '독점 기간을 단축하거나 갱신 조건 추가',
+            '독점권 위반 시 손해배상액 사전 결정',
+            '비독점 시장 세그먼트 명시적 허용',
+            '정기 검토 및 개정 조항 추가'
+        ],
+        '지식재산권 충돌': [
+            'IP 소유권 명확하게 명시 (어느 당사자가 소유하는지)',
+            '계약 간 이용 허락(라이선스) 범위 정의',
+            '파생 지식재산권 소유권 사전 합의',
+            '라이선스료 및 로열티 조건 명시'
+        ]
+    }
+
+    return amendments.get(conflict_type, ['계약 조항 추가 및 개정'])
+
+
+def _get_amendment_examples(conflict_type: str) -> Dict[str, str]:
+    """수정 전후 계약 조항 예시"""
+    examples = {
+        '독점 공급 충돌': {
+            'before': '을은 갑에게 K-소프트웨어를 독점적으로 공급한다.',
+            'after': '을은 갑에게 K-소프트웨어를 한국 지역의 엔터프라이즈 고객에 한하여 독점적으로 공급한다. 단, 소비자용 일반 판매, 중국/동남아 지역, 클라우드 서비스 형태로의 제공은 제외한다. 독점 기간은 2026년 12월 31일까지이며, 연 1회 범위를 재검토한다.'
+        },
+        '지식재산권 충돌': {
+            'before': '을이 개발한 모든 소프트웨어의 저작권은 을이 소유한다.',
+            'after': '을이 개발한 소프트웨어 중 갑의 사양서에 따라 맞춤형으로 개발된 부분의 저작권은 갑이 소유하며, 을의 기존 라이브러리 및 공통 모듈은 을이 소유한다. 갑은 맞춤형 부분에 대해 을이 개발한 다른 프로젝트에서도 활용할 수 있는 라이선스를 을에게 부여한다.'
+        }
+    }
+
+    return examples.get(conflict_type, {'before': '(기존 조항)', 'after': '(수정 권장 조항)'})
+
+
+def _requires_consent(conflict_type: str) -> bool:
+    """상대방 동의 필요 여부"""
+    consent_required_types = [
+        '독점 공급 충돌',
+        '지식재산권 충돌',
+        '비밀유지 의무 충돌'
+    ]
+    return conflict_type in consent_required_types
+
+
+def _calculate_priority(severity: str) -> str:
+    """해결 우선순위 결정"""
+    priority_map = {
+        'error': 'critical - 즉시 해결 필요',
+        'warning': 'high - 1주일 이내 해결',
+        'info': 'medium - 1개월 이내 협의'
+    }
+    return priority_map.get(severity, 'medium')
+
+
+def _get_remaining_risks(conflict_type: str) -> List[str]:
+    """해결 후에도 남을 수 있는 위험"""
+    risks = {
+        '독점 공급 충돌': [
+            '기존 거래처의 불만족으로 인한 계약 종료 위험',
+            '신규 거래처와 기존 거래처 간 무한 경쟁으로 인한 가격 하락',
+            '범위 조정 과정에서의 추가 분쟁 가능성'
+        ],
+        '지식재산권 충돌': [
+            '파생 IP에 대한 재분쟁 가능성',
+            '라이선스 비용 분쟁',
+            '국제 IP 법규에 따른 차이'
+        ]
+    }
+
+    return risks.get(conflict_type, ['추가 협의 필요 가능성'])

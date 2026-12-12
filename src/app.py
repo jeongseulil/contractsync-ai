@@ -30,10 +30,54 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# 한국어 설정
+# 한국어 설정 및 글자 겹침 해결
 st.markdown("""
     <style>
     * { font-family: 'Noto Sans KR', 'Arial', sans-serif; }
+
+    /* Expander 아이콘 겹침 해결 */
+    .streamlit-expanderHeader {
+        padding: 0.5rem 0.5rem 0.5rem 2.5rem !important;
+        font-weight: 500;
+    }
+
+    .streamlit-expanderHeader svg {
+        left: 0.5rem !important;
+        min-width: 1.5rem;
+    }
+
+    .streamlit-expanderHeader p {
+        margin: 0 !important;
+        word-break: break-word;
+        overflow-wrap: break-word;
+    }
+
+    /* 버튼 텍스트 겹침 해결 */
+    .stButton > button {
+        padding: 0.5rem 1.5rem !important;
+        min-width: 100px !important;
+    }
+
+    /* 메트릭 텍스트 겹침 해결 */
+    .stMetric {
+        padding: 0.5rem !important;
+    }
+
+    /* 세션 상태 표시 */
+    .stSidebar [data-testid="stMetric"] {
+        padding: 0.75rem 0 !important;
+    }
+
+    /* 라디오 버튼 겹침 해결 */
+    .stRadio > div > label {
+        padding-left: 1.5rem !important;
+        padding-right: 1rem !important;
+    }
+
+    /* 셀렉트박스 겹침 해결 */
+    .stSelectbox > div > div {
+        min-height: 2.5rem !important;
+    }
     </style>
 """, unsafe_allow_html=True)
 

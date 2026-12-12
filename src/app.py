@@ -579,12 +579,8 @@ elif menu == "💼 거래 분석":
 
         st.divider()
 
-        # 거래 관계 그래프
-        st.write("**거래 관계 네트워크**")
+        # 금전 거래 흐름
         contracts_dict = {c_id: st.session_state.contracts[c_id] for c_id in st.session_state.contracts}
-        fig_network = create_transaction_network_graph(contracts_dict)
-        st.plotly_chart(fig_network, use_container_width=True, key="trade_analysis_network")
-
         st.write("**금전 거래 흐름**")
         fig_sankey = create_cash_flow_chart(contracts_dict)
         st.plotly_chart(fig_sankey, use_container_width=True, key="trade_analysis_sankey")
@@ -886,24 +882,6 @@ elif menu == "📋 보고서":
         st.divider()
 
         # 계약기간 그래프
-        fig_period = create_contract_period_chart(st.session_state.contracts)
-        st.markdown("### 계약기간 타임라인")
-        st.plotly_chart(fig_period, use_container_width=True, key="timeline_chart")
-
-        st.divider()
-
-        # 계약 관계 그래프
-        fig_relation = create_contract_relationship_graph(st.session_state.contracts, st.session_state.conflicts)
-        st.markdown("### 계약 관계도")
-        st.plotly_chart(fig_relation, use_container_width=True, key="relationship_chart")
-
-        st.divider()
-
-        # 거래 관계 네트워크 그래프
-        st.markdown("### 📊 거래 관계 네트워크")
-        fig_network = create_transaction_network_graph(st.session_state.contracts)
-        st.plotly_chart(fig_network, use_container_width=True, key="transaction_network")
-
         # 금전 거래 흐름도
         st.markdown("### 💰 금전 거래 흐름")
         fig_sankey = create_cash_flow_chart(st.session_state.contracts)

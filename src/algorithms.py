@@ -2,6 +2,62 @@ from datetime import datetime
 from typing import Dict, List, Tuple, Optional
 import uuid
 import json
+import logging
+
+logger = logging.getLogger(__name__)
+
+# AWS Knowledge Base 싱글톤
+_kb_instance = None
+
+def get_kb_instance():
+    """AWS Knowledge Base 싱글톤 반환"""
+    global _kb_instance
+    if _kb_instance is None:
+        try:
+            from aws_integration import AWSKnowledgeBase
+            _kb_instance = AWSKnowledgeBase()
+        except Exception as e:
+            logger.warning(f"AWS Knowledge Base 초기화 실패: {e}")
+    return _kb_instance
+
+def search_kb_for_conflict(conflict_type: str, keyword: str = None) -> Dict:
+    """충돌 관련 법률 검색"""
+    kb = get_kb_instance()
+    if not kb:
+        return {'kb_references': [], 'kb_error': 'Knowledge Base 초기화 실패'}
+
+    search_query = keyword or conflict_type
+    result = {'kb_references': [], 'kb_error': None}
+
+    try:
+        kb_result = kb.retrieve_knowledge_base(search_query, top_k=3)
+        if kb_result.get('success') and kb_result.get('results'):
+            result['kb_references'] = kb_result['results']
+        elif not kb_result.get('success'):
+            result['kb_error'] = kb_result.get('error', '검색 실패')
+    except Exception as e:
+        result['kb_error'] = str(e)
+
+    return result
+
+def search_kb_for_risk(risk_factor: str) -> Dict:
+    """위험 요소 관련 법률 검색"""
+    kb = get_kb_instance()
+    if not kb:
+        return {'kb_references': [], 'kb_error': 'Knowledge Base 초기화 실패'}
+
+    result = {'kb_references': [], 'kb_error': None}
+
+    try:
+        kb_result = kb.retrieve_knowledge_base(risk_factor, top_k=2)
+        if kb_result.get('success') and kb_result.get('results'):
+            result['kb_references'] = kb_result['results']
+        elif not kb_result.get('success'):
+            result['kb_error'] = kb_result.get('error', '검색 실패')
+    except Exception as e:
+        result['kb_error'] = str(e)
+
+    return result
 
 def parse_date(date_str: str) -> datetime:
     """날짜 문자열을 datetime으로 변환"""
@@ -86,7 +142,18 @@ class ContractTransactionAnalyzer:
             'exclusivity_terms': self._extract_exclusivity_terms(contract),
             'confidentiality': self._extract_confidentiality(contract),
             'termination_terms': self._extract_termination_terms(contract),
+            'kb_references': []  # AWS KB 검색 결과
         }
+
+        # 계약 유형별 KB 검색
+        contract_type = contract.get('contract_type', '')
+        if contract_type:
+            kb_search = search_kb_for_conflict(f"계약 {contract_type}")
+            if kb_search.get('kb_references'):
+                analysis['kb_references'] = kb_search['kb_references']
+            if kb_search.get('kb_error'):
+                analysis['kb_error'] = kb_search['kb_error']
+
         return analysis
 
     def _extract_parties(self, contract: Dict) -> Dict:
@@ -110,11 +177,13 @@ class ContractTransactionAnalyzer:
 
     def _extract_amount(self, contract: Dict) -> Dict:
         """계약금액 추출"""
-        amount = contract.get('amount', 0)
+        amount = contract.get('amount')
+        # None, 0, 음수는 모두 미확인
+        is_valid = isinstance(amount, (int, float)) and amount > 0
         return {
             'value': amount,
-            'currency': 'KRW' if amount else 'N/A',
-            'confirmed': amount > 0
+            'currency': 'KRW' if is_valid else '미확인',
+            'confirmed': is_valid
         }
 
     def _extract_payment_condition(self, contract: Dict) -> Dict:
@@ -259,7 +328,7 @@ class ConflictDetector:
         self.conflicts = []
 
     def detect_all_conflicts(self, contract_a: Dict, contract_b: Dict) -> List[Dict]:
-        """두 계약서 간의 충돌 탐지 (규칙 1,3,4,5,6,7,8 - 규칙 2 근로시간 삭제)"""
+        """두 계약서 간의 충돌 탐지 (규칙 1,3,4-10 - 규칙 2 근로시간 삭제)"""
         self.conflicts = []
 
         self._check_period_overlap(contract_a, contract_b)
@@ -270,6 +339,8 @@ class ConflictDetector:
         self._check_non_compete_conflict(contract_a, contract_b)
         self._check_ip_double_transfer(contract_a, contract_b)
         self._check_confidentiality_disclosure_conflict(contract_a, contract_b)
+        self._check_maintenance_conflict(contract_a, contract_b)
+        self._check_rights_obligations_contradiction(contract_a, contract_b)
 
         return self.conflicts
 
@@ -277,14 +348,24 @@ class ConflictDetector:
                      description: str, detail: Dict = None):
         """충돌 추가"""
         conflict_id = f"CONFLICT_{uuid.uuid4().hex[:8].upper()}"
-        self.conflicts.append({
+
+        # AWS KB 검색
+        kb_search = search_kb_for_conflict(conflict_type)
+
+        conflict_obj = {
             'conflict_id': conflict_id,
             'rule': rule_num,
             'type': conflict_type,
             'severity': severity,
             'description': description,
-            'detail': detail or {}
-        })
+            'detail': detail or {},
+            'kb_references': kb_search.get('kb_references', [])
+        }
+
+        if kb_search.get('kb_error'):
+            conflict_obj['kb_error'] = kb_search['kb_error']
+
+        self.conflicts.append(conflict_obj)
 
     def _check_period_overlap(self, contract_a: Dict, contract_b: Dict):
         """규칙 1: 계약기간 중복 검사 (위험 후보, 법적 충돌 아님)"""
@@ -444,6 +525,68 @@ class ConflictDetector:
                 }
             )
 
+    def _check_maintenance_conflict(self, contract_a: Dict, contract_b: Dict):
+        """규칙 9: 무상 유지보수와 유상 유지보수 충돌"""
+        raw_data_a = safe_get_raw_data(contract_a)
+        raw_data_b = safe_get_raw_data(contract_b)
+
+        # 금액 상세 정보 확인
+        maintenance_a = raw_data_a.get('amount_details', {}).get('maintenance') if isinstance(raw_data_a, dict) else None
+        maintenance_b = raw_data_b.get('amount_details', {}).get('maintenance') if isinstance(raw_data_b, dict) else None
+
+        # 무상 유지보수 여부 확인
+        content_a = safe_get_content(contract_a).lower()
+        content_b = safe_get_content(contract_b).lower()
+
+        is_free_a = ('무상' in content_a or '무료' in content_a) and 'maintenance' in str(raw_data_a).lower()
+        is_free_b = ('무상' in content_b or '무료' in content_b) and 'maintenance' in str(raw_data_b).lower()
+
+        # 한 계약은 무상, 다른 계약은 유상인 경우
+        if (is_free_a and maintenance_b) or (is_free_b and maintenance_a):
+            overlap_start = max(parse_date(contract_a.get('start_date')), parse_date(contract_b.get('start_date')))
+            overlap_end = min(parse_date(contract_a.get('end_date')), parse_date(contract_b.get('end_date')))
+
+            if overlap_start and overlap_end and overlap_start <= overlap_end:
+                self._add_conflict(
+                    9,
+                    "유지보수 조건 충돌",
+                    "warning",
+                    "한 계약의 무상 유지보수와 다른 계약의 유상 유지보수 조건이 충돌할 수 있습니다.",
+                    {
+                        'free_maintenance': is_free_a or is_free_b,
+                        'paid_maintenance': maintenance_a or maintenance_b
+                    }
+                )
+
+    def _check_rights_obligations_contradiction(self, contract_a: Dict, contract_b: Dict):
+        """규칙 10: 권리와 의무의 상호 모순"""
+        # 한 계약에서는 A가 권리, 다른 계약에서는 A가 의무인 경우
+        party_a = contract_a.get('party_name', '')
+        party_b = contract_b.get('party_name', '')
+
+        if party_a == party_b:  # 같은 당사자인 경우만 검사
+            raw_data_a = safe_get_raw_data(contract_a)
+            raw_data_b = safe_get_raw_data(contract_b)
+            content_a = safe_get_content(contract_a)
+            content_b = safe_get_content(contract_b)
+
+            # IP 소유권 모순
+            ip_a = contract_a.get('ip_ownership')
+            ip_b = contract_b.get('ip_ownership')
+
+            if ip_a and ip_b and ip_a != ip_b and party_a == party_b:
+                self._add_conflict(
+                    10,
+                    "IP 소유권 모순",
+                    "error",
+                    f"동일 당사자 '{party_a}'가 한 계약에서는 '{ip_a}' 역할, 다른 계약에서는 '{ip_b}' 역할입니다.",
+                    {
+                        'party': party_a,
+                        'role_a': ip_a,
+                        'role_b': ip_b
+                    }
+                )
+
 def calculate_conflict_summary(conflicts: List[Dict]) -> Dict:
     """충돌 요약 계산"""
     summary = {
@@ -586,11 +729,27 @@ def calculate_risk_score(contract: Dict, conflicts_count: int) -> Dict:
     else:
         level = "🟡 낮음"
 
-    return {
+    # 위험 요소별 KB 검색
+    kb_references_all = []
+    kb_error = None
+    for factor in factors[:3]:  # 상위 3개 위험 요소만 검색
+        kb_search = search_kb_for_risk(factor)
+        if kb_search.get('kb_references'):
+            kb_references_all.extend(kb_search['kb_references'])
+        if kb_search.get('kb_error') and not kb_error:
+            kb_error = kb_search['kb_error']
+
+    result = {
         'score': min(100, risk_score),
         'level': level,
         'factors': factors,
+        'kb_references': kb_references_all[:5]  # 상위 5개만
     }
+
+    if kb_error:
+        result['kb_error'] = kb_error
+
+    return result
 
 def suggest_contract_improvements(contract: Dict, conflicts: List) -> List:
     """계약 개선 제안"""

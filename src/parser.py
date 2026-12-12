@@ -1,19 +1,20 @@
 import os
 from pathlib import Path
 from typing import Dict, Tuple, Optional
-import PyPDF2
+import pdfplumber
 from docx import Document
 import re
 from datetime import datetime
 
 def extract_text_from_pdf(file_path: str) -> str:
-    """PDF에서 텍스트 추출"""
+    """PDF에서 텍스트 추출 (한글 지원)"""
     try:
         text = ""
-        with open(file_path, "rb") as pdf_file:
-            reader = PyPDF2.PdfReader(pdf_file)
-            for page in reader.pages:
-                text += page.extract_text()
+        with pdfplumber.open(file_path) as pdf:
+            for page in pdf.pages:
+                page_text = page.extract_text()
+                if page_text:
+                    text += page_text + "\n"
         return text
     except Exception as e:
         print(f"❌ PDF 추출 실패: {e}")
@@ -188,51 +189,92 @@ def extract_contract_amounts(text: str) -> Dict[str, Optional[int]]:
 
     return result
 
+def extract_parties_from_contract(text: str) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+    """계약서에서 당사자 정보 추출 (갑/을)
+
+    Returns: (party_name, role, contract_type)
+    """
+    # 갑/을 패턴
+    gaap_eul_pattern = r'갑\s*[::\s]*([^\n/]+?)(?:/|또는|을\s*[::\s]*)'
+
+    match = re.search(gaap_eul_pattern, text)
+    if match:
+        party_name = match.group(1).strip()
+        return party_name, '을', None
+
+    # 회사명 패턴
+    company_pattern = r'주식회사\s*([^\n\s/,]+)'
+    match = re.search(company_pattern, text)
+    if match:
+        company_name = match.group(1).strip()
+        return company_name, None, None
+
+    return None, None, None
+
 def parse_contract_basic(text: str) -> Dict:
-    """기본 계약서 파싱 (정규식 기반)"""
+    """한국식 계약서 파싱 (정규식 기반, 한글 최적화)"""
     result = {
         'contract_type': None,
         'party_name': None,
         'party_role': None,
         'amount': None,
-        'amount_details': {},  # 상세 금액
+        'amount_details': {},
         'start_date': None,
         'end_date': None,
         'working_hours_per_week': None,
         'vacation_days': None,
-        'security_required': None,
+        'security_required': False,
         'ip_ownership': None,
-        'raw_text': text[:500],  # 첫 500자
+        'raw_text': text[:500],
         'content': text
     }
 
-    text_lower = text.lower()
-
-    # 계약 유형 판단
-    if '용역' in text_lower:
-        result['contract_type'] = '용역'
-    elif '근로' in text_lower or '고용' in text_lower:
-        result['contract_type'] = '근로'
-    elif '구매' in text_lower or '판매' in text_lower:
-        result['contract_type'] = '판매'
-    elif '개발' in text_lower or '소프트웨어' in text_lower:
+    # 1. 계약 유형 판단 (한글 정확히 매치)
+    if '소프트웨어 개발' in text:
         result['contract_type'] = '소프트웨어 개발'
-    elif '컨설팅' in text_lower:
+    elif '용역' in text:
+        result['contract_type'] = '용역'
+    elif '근로' in text or '고용' in text:
+        result['contract_type'] = '근로'
+    elif '개발' in text:
+        result['contract_type'] = '소프트웨어 개발'
+    elif '컨설팅' in text:
         result['contract_type'] = '컨설팅'
+    elif '판매' in text or '구매' in text:
+        result['contract_type'] = '판매'
 
-    # 상세 금액 추출
+    # 2. 당사자 추출 (갑/을)
+    party_name, party_role, _ = extract_parties_from_contract(text)
+    if party_name:
+        result['party_name'] = party_name
+        result['party_role'] = party_role or '을'
+
+    # 3. 금액 추출 (한글 단위 최적화)
     amount_details = extract_contract_amounts(text)
     result['amount_details'] = amount_details
 
-    # 주요 금액 선택 (우선순위: 총계약금액 > 계약금액)
+    # 금액 추출 개선: "1억 원", "1억원" 형식도 처리
     if amount_details['total'] is not None:
         result['amount'] = amount_details['total']
-    elif amount_details['deposit'] is not None:
-        result['amount'] = amount_details['deposit']
-    # 금액을 확인할 수 없으면 None 유지 (0으로 조작하지 않음)
+    else:
+        # 직접 한글 금액 패턴
+        amount_patterns = [
+            r'(\d+)\s*억\s*원',  # 1억 원
+            r'(\d+)\s*천만\s*원',  # 2천만 원
+        ]
+        for pattern in amount_patterns:
+            match = re.search(pattern, text)
+            if match:
+                num = int(match.group(1))
+                if '억' in pattern:
+                    result['amount'] = num * 100000000
+                elif '천만' in pattern:
+                    result['amount'] = num * 10000000
+                break
 
-    # 날짜 추출
+    # 4. 날짜 추출 (한글 형식)
     date_patterns = [
+        r'(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일',  # 2027년 1월 1일
         r'(\d{4})[년\-/](\d{1,2})[월\-/](\d{1,2})[일]?',
     ]
     dates = []
@@ -242,7 +284,8 @@ def parse_contract_basic(text: str) -> Dict:
             try:
                 year, month, day = int(match[0]), int(match[1]), int(match[2])
                 date_str = f"{year:04d}-{month:02d}-{day:02d}"
-                dates.append(date_str)
+                if date_str not in dates:
+                    dates.append(date_str)
             except:
                 pass
 
@@ -253,11 +296,10 @@ def parse_contract_basic(text: str) -> Dict:
     elif len(dates) == 1:
         result['start_date'] = dates[0]
 
-    # 업무시간 추출
+    # 5. 업무시간 추출
     hours_patterns = [
         r'주\s*(\d{1,2})\s*시간',
         r'주당\s*(\d{1,2})\s*시간',
-        r'시간.*?주\s*(\d{1,2})\s*시간',
     ]
     for pattern in hours_patterns:
         match = re.search(pattern, text)
@@ -268,7 +310,7 @@ def parse_contract_basic(text: str) -> Dict:
             except:
                 pass
 
-    # 휴가일수 추출
+    # 6. 휴가일수 추출
     vacation_patterns = [
         r'휴가.*?(\d{1,2})\s*일',
         r'휴무.*?(\d{1,2})\s*일',
@@ -283,17 +325,15 @@ def parse_contract_basic(text: str) -> Dict:
             except:
                 pass
 
-    # 보안 여부
+    # 7. 보안/기밀 여부
     if '보안' in text or '비밀' in text or '기밀' in text:
         result['security_required'] = True
-    else:
-        result['security_required'] = False
 
-    # 지식재산권
+    # 8. 지식재산권
     if '저작권' in text or '지식재산권' in text:
-        if '발주자' in text:
+        if '발주' in text or '갑' in text[:200]:  # 처음에 갑이 나오면 갑이 주인
             result['ip_ownership'] = '발주자'
-        elif '수행사' in text or '용역사' in text:
+        elif '을' in text:
             result['ip_ownership'] = '수행사'
 
     return result

@@ -30,28 +30,8 @@ def generate_pdf_report(contracts: Dict, conflicts: List, analysis_results: Dict
     """
     buffer = BytesIO()
 
-    # 한글 폰트 설정 (시스템 폰트 사용)
-    try:
-        from reportlab.pdfbase import pdfmetrics
-        from reportlab.pdfbase.ttfonts import TTFont
-
-        # 나눔고딕 또는 DejaVu 폰트 추가
-        font_paths = [
-            '/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc',
-            '/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttf',
-            '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
-        ]
-
-        font_name = 'DejaVu'
-        for path in font_paths:
-            if os.path.exists(path):
-                try:
-                    pdfmetrics.registerFont(TTFont(font_name, path))
-                    break
-                except:
-                    pass
-    except:
-        font_name = 'Helvetica'
+    # 한글 폰트 설정 (기본 폰트 사용)
+    font_name = 'Helvetica'
 
     # 문서 생성
     doc = SimpleDocTemplate(buffer, pagesize=A4,
@@ -93,30 +73,30 @@ def generate_pdf_report(contracts: Dict, conflicts: List, analysis_results: Dict
     story = []
 
     # 제목
-    story.append(Paragraph("📋 계약서 충돌 분석 보고서", title_style))
-    story.append(Paragraph(f"작성일: {datetime.now().strftime('%Y년 %m월 %d일')}", normal_style))
+    story.append(Paragraph("Contract Conflict Analysis Report", title_style))
+    story.append(Paragraph(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", normal_style))
     story.append(Spacer(1, 0.3*inch))
 
     # 섹션 I: 전체 요약
-    story.append(Paragraph("I. 전체 요약", heading_style))
+    story.append(Paragraph("I. Executive Summary", heading_style))
     summary_text = _generate_summary(contracts, conflicts)
     story.append(Paragraph(summary_text, normal_style))
     story.append(Spacer(1, 0.2*inch))
 
     # 섹션 II: 대상 계약서
-    story.append(Paragraph("II. 대상 계약서", heading_style))
+    story.append(Paragraph("II. Subject Contracts", heading_style))
     contract_table = _generate_contract_table(contracts)
     story.append(contract_table)
     story.append(Spacer(1, 0.2*inch))
 
     # 섹션 III: 권리/의무
-    story.append(Paragraph("III. 권리 및 의무", heading_style))
+    story.append(Paragraph("III. Rights and Obligations", heading_style))
     rights_text = _generate_rights_obligations(contracts)
     story.append(Paragraph(rights_text, normal_style))
     story.append(Spacer(1, 0.2*inch))
 
     # 섹션 IV: 충돌 분석
-    story.append(Paragraph("IV. 충돌 분석", heading_style))
+    story.append(Paragraph("IV. Conflict Analysis", heading_style))
     conflict_table = _generate_conflict_table(conflicts)
     story.append(conflict_table)
     story.append(Spacer(1, 0.2*inch))
@@ -125,25 +105,25 @@ def generate_pdf_report(contracts: Dict, conflicts: List, analysis_results: Dict
     story.append(PageBreak())
 
     # 섹션 V: 상세 원인
-    story.append(Paragraph("V. 상세 원인", heading_style))
+    story.append(Paragraph("V. Root Cause Analysis", heading_style))
     detail_text = _generate_detailed_causes(conflicts)
     story.append(Paragraph(detail_text, normal_style))
     story.append(Spacer(1, 0.2*inch))
 
     # 섹션 VI: 법률 근거
-    story.append(Paragraph("VI. 법률 근거", heading_style))
+    story.append(Paragraph("VI. Legal Basis", heading_style))
     legal_text = _generate_legal_basis(conflicts)
     story.append(Paragraph(legal_text, normal_style))
     story.append(Spacer(1, 0.2*inch))
 
     # 섹션 VII: 해결방안
-    story.append(Paragraph("VII. 해결방안", heading_style))
+    story.append(Paragraph("VII. Resolution Methods", heading_style))
     resolution_text = _generate_resolution_methods(conflicts)
     story.append(Paragraph(resolution_text, normal_style))
     story.append(Spacer(1, 0.2*inch))
 
     # 섹션 VIII: 우선순위
-    story.append(Paragraph("VIII. 우선순위", heading_style))
+    story.append(Paragraph("VIII. Priority", heading_style))
     priority_table = _generate_priority_table(conflicts)
     story.append(priority_table)
     story.append(Spacer(1, 0.2*inch))
@@ -152,13 +132,13 @@ def generate_pdf_report(contracts: Dict, conflicts: List, analysis_results: Dict
     story.append(PageBreak())
 
     # 섹션 IX: 조항 수정 제안
-    story.append(Paragraph("IX. 조항 수정 제안", heading_style))
+    story.append(Paragraph("IX. Amendment Proposals", heading_style))
     amendment_text = _generate_amendment_proposals(conflicts)
     story.append(Paragraph(amendment_text, normal_style))
     story.append(Spacer(1, 0.2*inch))
 
     # 섹션 X: 종합 의견
-    story.append(Paragraph("X. 종합 의견", heading_style))
+    story.append(Paragraph("X. Conclusion", heading_style))
     conclusion_text = _generate_conclusion(contracts, conflicts)
     story.append(Paragraph(conclusion_text, normal_style))
 

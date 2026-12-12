@@ -1,6 +1,7 @@
 """충돌 해결책 자동 생성 엔진"""
 from typing import Dict, List
 from datetime import datetime
+from conflict_types import normalize_conflict_type
 
 def generate_conflict_resolution(conflict: Dict, contracts: Dict) -> Dict:
     """충돌별 구체적인 해결책 자동 생성
@@ -22,7 +23,9 @@ def generate_conflict_resolution(conflict: Dict, contracts: Dict) -> Dict:
             'estimated_risk_after': float
         }
     """
-    conflict_type = conflict.get('type', '')
+    # conflict_type 정규화
+    raw_type = conflict.get('type') or conflict.get('conflict_type', '')
+    conflict_type_key, conflict_type = normalize_conflict_type(raw_type)
     severity = conflict.get('severity', 'info')
 
     # 우선순위 결정

@@ -4,6 +4,7 @@ import networkx as nx
 from datetime import datetime
 from typing import Dict, List
 import pandas as pd
+from conflict_types import normalize_conflict_type, filter_real_conflicts, is_info_only_conflict
 
 COLORS = {
     'conflict': '#EF553B',      # 빨간색
@@ -316,16 +317,20 @@ def create_conflict_severity_chart(conflicts: List[Dict]) -> go.Figure:
     return fig
 
 def create_conflict_type_chart(conflicts: List[Dict]) -> go.Figure:
-    """그래프: 충돌 유형별 통계"""
+    """그래프: 충돌 유형별 통계 (참고 정보 제외)"""
     if not conflicts:
         fig = go.Figure()
         fig.add_annotation(text="충돌 없음")
         return fig
 
+    # 실제 충돌만 필터링 (참고 정보 제외)
+    real_conflicts = filter_real_conflicts(conflicts)
+
     type_counts = {}
-    for conflict in conflicts:
-        conflict_type = conflict.get('type', '미분류')
-        type_counts[conflict_type] = type_counts.get(conflict_type, 0) + 1
+    for conflict in real_conflicts:
+        raw_type = conflict.get('type') or conflict.get('conflict_type', '')
+        type_key, conflict_name = normalize_conflict_type(raw_type)
+        type_counts[conflict_name] = type_counts.get(conflict_name, 0) + 1
 
     types = list(type_counts.keys())
     counts = list(type_counts.values())
@@ -352,27 +357,31 @@ def create_conflict_type_chart(conflicts: List[Dict]) -> go.Figure:
     return fig
 
 def create_risk_assessment_chart(conflicts: List[Dict]) -> Dict:
-    """위험도 산정 기준 및 결과"""
+    """위험도 산정 기준 및 결과 (참고 정보 제외)"""
     risk_scores = {
         'error': 100,      # 치명적 오류
         'warning': 50,     # 경고 수준
         'info': 10         # 정보 수준
     }
 
+    # 실제 충돌만 필터링
+    real_conflicts = filter_real_conflicts(conflicts)
+
     total_risk = 0
     details = []
 
-    for conflict in conflicts:
+    for conflict in real_conflicts:
         severity = conflict.get('severity', 'info')
         rule = conflict.get('rule', 0)
-        conflict_type = conflict.get('type', '미분류')
+        raw_type = conflict.get('type') or conflict.get('conflict_type', '')
+        type_key, conflict_name = normalize_conflict_type(raw_type)
         score = risk_scores.get(severity, 10)
 
         total_risk += score
 
         details.append({
             'rule': f"규칙 {rule}",
-            'type': conflict_type,
+            'type': conflict_name,
             'severity': severity,
             'score': score,
             'description': conflict.get('description', '')

@@ -18,6 +18,7 @@ from law_integration import get_law_integration
 from aws_integration import get_kb_cached
 from pdf_reporter import generate_pdf_report
 from conflict_resolver import generate_conflict_resolution
+from conflict_types import normalize_conflict_type, filter_real_conflicts
 
 # 페이지 설정
 st.set_page_config(
@@ -417,10 +418,12 @@ elif menu == "⚠️  충돌 분석":
     if not st.session_state.conflicts:
         st.info("📌 아직 충돌이 탐지되지 않았습니다.")
     else:
-        st.subheader(f"탐지된 충돌: {len(st.session_state.conflicts)}건")
+        # 실제 충돌만 집계 (참고 정보 제외)
+        real_conflicts = filter_real_conflicts(st.session_state.conflicts)
+        st.subheader(f"탐지된 충돌: {len(real_conflicts)}건 (참고: {len(st.session_state.conflicts) - len(real_conflicts)}건)")
 
         # 충돌 요약
-        summary = calculate_conflict_summary(st.session_state.conflicts)
+        summary = calculate_conflict_summary(real_conflicts)
         col1, col2, col3 = st.columns(3)
         with col1:
             st.metric("🔴 오류", summary['by_severity']['error'])
@@ -432,7 +435,7 @@ elif menu == "⚠️  충돌 분석":
         st.divider()
 
         # 위험도 평가
-        risk_assessment = create_risk_assessment_chart(st.session_state.conflicts)
+        risk_assessment = create_risk_assessment_chart(real_conflicts)
         col1, col2, col3 = st.columns(3)
         with col1:
             st.markdown(f"### 위험도 평가")
@@ -450,9 +453,11 @@ elif menu == "⚠️  충돌 분석":
         # 충돌 목록 + 법률 정보
         law_integration = get_law_integration()
 
-        for c in st.session_state.conflicts:
+        for c in real_conflicts:
             severity_map = {"error": "🔴", "warning": "🟠", "info": "🟡"}
-            with st.expander(f"{severity_map.get(c.get('severity'))} {c.get('type')}"):
+            # conflict_type 정규화
+            conflict_key, conflict_name = normalize_conflict_type(c.get('type') or c.get('conflict_type'))
+            with st.expander(f"{severity_map.get(c.get('severity'))} {conflict_name}"):
                 st.write(f"**설명**: {c.get('description')}")
 
                 if c.get('detail'):
@@ -463,7 +468,7 @@ elif menu == "⚠️  충돌 분석":
                 st.subheader("⚖️ 관련 법령")
 
                 with st.spinner("법률 정보를 조회 중입니다..."):
-                    legal_info = law_integration.search_conflict_resolution(c.get('type'))
+                    legal_info = law_integration.search_conflict_resolution(conflict_key)
 
                     if legal_info.get('kb_error'):
                         st.warning(f"⚠️ Knowledge Base 조회 실패: {legal_info['kb_error']}")
@@ -860,15 +865,20 @@ elif menu == "📋 보고서":
     st.header("📋 분석 보고서")
 
     if st.session_state.contracts:
+        # 실제 충돌과 참고 정보 분리
+        real_conflicts_report = filter_real_conflicts(st.session_state.conflicts)
+
         # 보고서 생성
         report = {
             'generated_at': datetime.now().isoformat(),
             'contracts': {cid: cd for cid, cd in st.session_state.contracts.items()},
-            'conflicts': st.session_state.conflicts,
+            'conflicts': real_conflicts_report,
+            'conflicts_all': st.session_state.conflicts,  # 참고 정보 포함
             'summary': {
                 'total_contracts': len(st.session_state.contracts),
-                'total_conflicts': len(st.session_state.conflicts),
-                'by_severity': calculate_conflict_summary(st.session_state.conflicts)['by_severity']
+                'total_conflicts': len(real_conflicts_report),
+                'info_only_count': len(st.session_state.conflicts) - len(real_conflicts_report),
+                'by_severity': calculate_conflict_summary(real_conflicts_report)['by_severity']
             }
         }
 
@@ -876,15 +886,15 @@ elif menu == "📋 보고서":
 
         col1, col2 = st.columns(2)
         with col1:
-            if st.session_state.conflicts:
-                fig_severity = create_conflict_severity_chart(st.session_state.conflicts)
+            if real_conflicts_report:
+                fig_severity = create_conflict_severity_chart(real_conflicts_report)
                 st.plotly_chart(fig_severity, use_container_width=True, key="report_conflict_severity")
             else:
                 st.info("충돌이 없어 그래프를 표시할 수 없습니다.")
 
         with col2:
-            if st.session_state.conflicts:
-                fig_type = create_conflict_type_chart(st.session_state.conflicts)
+            if real_conflicts_report:
+                fig_type = create_conflict_type_chart(real_conflicts_report)
                 st.plotly_chart(fig_type, use_container_width=True, key="report_conflict_type")
             else:
                 st.info("충돌이 없어 그래프를 표시할 수 없습니다.")
@@ -954,7 +964,7 @@ elif menu == "📋 보고서":
             try:
                 pdf_buffer = generate_pdf_report(
                     st.session_state.contracts,
-                    st.session_state.conflicts,
+                    real_conflicts_report,
                     report
                 )
                 st.download_button(

@@ -405,7 +405,7 @@ class ConflictDetector:
 
             self._add_conflict(
                 1,
-                "계약기간 중복",
+                "period_overlap_info",
                 "info",
                 f"두 계약의 기간이 {days}일 동안 겹칩니다. (법적 충돌 여부는 추가 검증 필요)",
                 {
@@ -427,7 +427,7 @@ class ConflictDetector:
         if days_diff <= 7:
             self._add_conflict(
                 3,
-                "납품 일정 근접",
+                "delivery_schedule",
                 "info",
                 f"두 계약의 종료일이 {days_diff}일 차이로 가깝습니다. (일정 조율 권장)",
                 {
@@ -446,7 +446,7 @@ class ConflictDetector:
             if start and end and start > end:
                 self._add_conflict(
                     4,
-                    "계약 날짜 오류",
+                    "legal_risk",
                     "error",
                     f"계약서 {idx}: 시작일({start.strftime('%Y-%m-%d')})이 종료일({end.strftime('%Y-%m-%d')})보다 뒤에 있습니다.",
                     {
@@ -471,7 +471,7 @@ class ConflictDetector:
                 if start_a <= end_b and start_b <= end_a:
                     self._add_conflict(
                         5,
-                        "독점계약 충돌 가능성",
+                        "exclusivity",
                         "warning",
                         f"독점 조항이 있는 계약이 중복됩니다. 상세 조항 검토 필요.",
                         {
@@ -499,7 +499,7 @@ class ConflictDetector:
                 if start_a <= end_b and start_b <= end_a:
                     self._add_conflict(
                         6,
-                        "경업 제한 충돌 가능성",
+                        "exclusivity",
                         "warning",
                         f"경업 제한 조항이 있는 계약이 중복됩니다. 조항 검토 필요.",
                         {
@@ -520,7 +520,7 @@ class ConflictDetector:
             if contract_a.get('contract_type') == contract_b.get('contract_type'):
                 self._add_conflict(
                     7,
-                    "지식재산권 소유권 충돌",
+                    "ip_ownership",
                     "warning",
                     f"두 계약에서 지식재산권 소유권이 다릅니다 (A: {ip_a}, B: {ip_b}). 소유권 명확화 필요.",
                     {
@@ -537,7 +537,7 @@ class ConflictDetector:
         if security_a and security_b:
             self._add_conflict(
                 8,
-                "비밀유지 의무 충돌 가능성",
+                "confidentiality",
                 "info",
                 "두 계약 모두 비밀유지 의무가 있어 정보 공유 시 조율이 필요합니다.",
                 {
@@ -570,7 +570,7 @@ class ConflictDetector:
             if overlap_start and overlap_end and overlap_start <= overlap_end:
                 self._add_conflict(
                     9,
-                    "유지보수 조건 충돌",
+                    "maintenance",
                     "warning",
                     "한 계약의 무상 유지보수와 다른 계약의 유상 유지보수 조건이 충돌할 수 있습니다.",
                     {
@@ -598,7 +598,7 @@ class ConflictDetector:
             if ip_a and ip_b and ip_a != ip_b and party_a == party_b:
                 self._add_conflict(
                     10,
-                    "IP 소유권 모순",
+                    "ip_ownership",
                     "error",
                     f"동일 당사자 '{party_a}'가 한 계약에서는 '{ip_a}' 역할, 다른 계약에서는 '{ip_b}' 역할입니다.",
                     {

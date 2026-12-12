@@ -639,7 +639,6 @@ elif menu == "💼 거래 분석":
                 st.info("명시된 의무가 없습니다.")
         else:
             st.warning("⚠️ 의무 정보: 계약서에 명시되지 않음 또는 추출 실패")
-                    st.caption("미확인")
 
         st.divider()
 
@@ -647,14 +646,6 @@ elif menu == "💼 거래 분석":
         st.write("**계약 기간**")
         dates = analysis.get('dates', {})
         st.caption(f"시작: {dates.get('start_date', 'N/A')} ~ 종료: {dates.get('end_date', 'N/A')}")
-
-        st.divider()
-
-        # 금전 거래 흐름
-        contracts_dict = {c_id: st.session_state.contracts[c_id] for c_id in st.session_state.contracts}
-        st.write("**금전 거래 흐름**")
-        fig_sankey = create_cash_flow_chart(contracts_dict)
-        st.plotly_chart(fig_sankey, use_container_width=True, key="trade_analysis_sankey")
 
         st.divider()
 

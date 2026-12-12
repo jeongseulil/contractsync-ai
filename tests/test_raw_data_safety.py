@@ -211,7 +211,7 @@ class TestConflictDetectorWithVariousRawData:
         # 오류 없이 실행되어야 함
         assert isinstance(conflicts, list)
         # 계약기간 중복 충돌이 감지되어야 함
-        assert any(c['type'] == '계약기간 중복' for c in conflicts)
+        assert any(c['type'] == 'period_overlap_info' for c in conflicts)
 
 
 class TestExtractContractClausesWithRawData:

@@ -445,3 +445,133 @@ def simulate_new_contract(contract_a: Dict, contract_b: Dict,
         result['recommendation'] = "❌ 협상 필요 (심각한 충돌)"
 
     return result
+
+def extract_contract_clauses(contract: Dict) -> Dict:
+    """계약 조항 추출"""
+    clauses = {}
+
+    # 기본 조항
+    clauses['기본_정보'] = {
+        '계약자': contract.get('party_name', 'N/A'),
+        '역할': contract.get('party_role', 'N/A'),
+        '계약유형': contract.get('contract_type', 'N/A'),
+        '금액': f"₩{contract.get('amount', 0):,}",
+    }
+
+    # 기간 조항
+    clauses['기간'] = {
+        '시작': contract.get('start_date', 'N/A'),
+        '종료': contract.get('end_date', 'N/A'),
+        '기간': f"{days_between(parse_date(contract.get('start_date')), parse_date(contract.get('end_date')))}일" if contract.get('start_date') and contract.get('end_date') else 'N/A',
+    }
+
+    # 권리 조항
+    rights_info = contract.get('raw_data', {}).get('ip_ownership', 'N/A')
+    clauses['권리'] = {
+        'IP소유권': rights_info,
+        '독점권': '포함' if contract.get('exclusivity_clause') else '미포함',
+    }
+
+    # 의무 조항
+    clauses['의무'] = {
+        '비밀유지': '의무' if contract.get('raw_data', {}).get('confidentiality') else '미명시',
+        '경업금지': '포함' if contract.get('non_compete_clause') else '미포함',
+    }
+
+    # 기타 조항
+    clauses['기타'] = {
+        '보안요구': '필요' if contract.get('security_required') else '불필요',
+        '휴가': f"{contract.get('vacation_days', 0)}일",
+    }
+
+    return clauses
+
+def calculate_risk_score(contract: Dict, conflicts_count: int) -> Dict:
+    """위험도 계산"""
+    risk_score = 0
+    factors = []
+
+    # 계약 기간이 짧으면 위험
+    if contract.get('start_date') and contract.get('end_date'):
+        duration = days_between(parse_date(contract.get('start_date')),
+                               parse_date(contract.get('end_date')))
+        if duration < 30:
+            risk_score += 20
+            factors.append("단기 계약 (30일 미만)")
+        elif duration > 365:
+            risk_score += 10
+            factors.append("장기 계약 (1년 초과)")
+
+    # 금액이 크면 위험
+    amount = contract.get('amount', 0)
+    if amount > 100000000:
+        risk_score += 30
+        factors.append(f"고액 계약 (₩{amount:,})")
+    elif amount > 50000000:
+        risk_score += 15
+        factors.append(f"중액 계약 (₩{amount:,})")
+
+    # 독점권이 있으면 위험
+    if contract.get('exclusivity_clause'):
+        risk_score += 20
+        factors.append("독점권 조항")
+
+    # 충돌이 있으면 위험
+    risk_score += conflicts_count * 25
+    if conflicts_count > 0:
+        factors.append(f"충돌 {conflicts_count}건")
+
+    # IP 권리 미명시면 위험
+    if not contract.get('raw_data', {}).get('ip_ownership'):
+        risk_score += 15
+        factors.append("IP 권리 미명시")
+
+    # 위험도 등급
+    if risk_score >= 80:
+        level = "🔴 높음"
+    elif risk_score >= 50:
+        level = "🟠 중간"
+    else:
+        level = "🟡 낮음"
+
+    return {
+        'score': min(100, risk_score),
+        'level': level,
+        'factors': factors,
+    }
+
+def suggest_contract_improvements(contract: Dict, conflicts: List) -> List:
+    """계약 개선 제안"""
+    suggestions = []
+
+    # 기간 관련 제안
+    if contract.get('start_date') and contract.get('end_date'):
+        duration = days_between(parse_date(contract.get('start_date')),
+                               parse_date(contract.get('end_date')))
+        if duration < 30:
+            suggestions.append("⚠️ 계약 기간이 너무 짧습니다. 최소 30일 이상의 기간을 권장합니다.")
+        elif duration > 730:
+            suggestions.append("⚠️ 계약 기간이 너무 깁니다. 연단위 갱신 조항 추가를 권장합니다.")
+
+    # IP 권리 제안
+    if not contract.get('raw_data', {}).get('ip_ownership'):
+        suggestions.append("💡 IP 소유권을 명확히 명시하세요. (발주자/수행사 중 선택)")
+
+    # 독점권 제안
+    if contract.get('exclusivity_clause'):
+        suggestions.append("💡 독점권 기간을 명확히 정의하고 예외 조항을 포함하세요.")
+
+    # 비밀유지 제안
+    if not contract.get('raw_data', {}).get('confidentiality'):
+        suggestions.append("💡 비밀유지 조항을 추가하여 정보 보호를 강화하세요.")
+
+    # 충돌 관련 제안
+    for conflict in conflicts:
+        if conflict.get('conflict_type') == '기간_중복':
+            suggestions.append(f"⚠️ 계약 기간이 중복됩니다. 계약자와 협상이 필요합니다.")
+        elif conflict.get('conflict_type') == 'IP_이중_양도':
+            suggestions.append(f"⚠️ IP 권리가 중복 양도되었습니다. 계약 조항을 수정하세요.")
+        elif conflict.get('conflict_type') == '경업금지_위반':
+            suggestions.append(f"⚠️ 경업금지 조항이 충돌합니다. 명확한 경업 범위를 정의하세요.")
+
+    return suggestions if suggestions else ["✓ 추가 개선이 필요 없습니다."]

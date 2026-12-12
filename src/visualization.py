@@ -573,3 +573,212 @@ def create_cash_flow_chart(contracts: Dict) -> go.Figure:
     )
 
     return fig
+
+def create_rights_obligations_graph(contracts: Dict) -> go.Figure:
+    """권리 및 의무 관계도"""
+    if not contracts:
+        fig = go.Figure()
+        fig.add_annotation(text="데이터 없음", xref="paper", yref="paper",
+                         x=0.5, y=0.5, showarrow=False)
+        return fig
+
+    G = nx.DiGraph()
+
+    # 노드 추가 (계약당사자와 권리/의무)
+    nodes_data = {}
+    for idx, (cid, contract) in enumerate(contracts.items()):
+        party = contract.get('party_name') or f"Party_{idx+1}"
+        nodes_data[party] = {'type': 'party', 'contract': cid}
+
+        # 권리 추가
+        if contract.get('ip_ownership'):
+            ip_node = f"{party}_IP_권리"
+            G.add_node(ip_node, node_type='right', color=COLORS.get('normal', '#636EFA'))
+            G.add_edge(party, ip_node, weight=1, label='IP권리')
+
+        if contract.get('exclusivity_clause'):
+            exc_node = f"{party}_독점권"
+            G.add_node(exc_node, node_type='right', color=COLORS.get('normal', '#636EFA'))
+            G.add_edge(party, exc_node, weight=1, label='독점')
+
+        # 의무 추가
+        conf_node = f"{party}_비밀유지"
+        G.add_node(conf_node, node_type='obligation', color='#FFA15A')
+        G.add_edge(party, conf_node, weight=1, label='의무')
+
+        if contract.get('non_compete_clause'):
+            nc_node = f"{party}_경업금지"
+            G.add_node(nc_node, node_type='obligation', color='#FFA15A')
+            G.add_edge(party, nc_node, weight=1, label='의무')
+
+    # 모든 노드 추가
+    for party in nodes_data:
+        G.add_node(party, node_type='party', color=COLORS.get('conflict', '#EF553B'))
+
+    if not G.nodes():
+        fig = go.Figure()
+        fig.add_annotation(text="권리/의무 데이터 없음", xref="paper", yref="paper",
+                         x=0.5, y=0.5, showarrow=False)
+        return fig
+
+    # 레이아웃
+    pos = nx.spring_layout(G, k=2, iterations=50)
+
+    # 엣지
+    edge_traces = []
+    for edge in G.edges(data=True):
+        if edge[0] in pos and edge[1] in pos:
+            x0, y0 = pos[edge[0]]
+            x1, y1 = pos[edge[1]]
+
+            is_obligation = "의무" in str(edge[2].get('label', ''))
+            color = '#FFA15A' if is_obligation else '#636EFA'
+
+            edge_trace = go.Scatter(
+                x=[x0, x1, None],
+                y=[y0, y1, None],
+                mode='lines',
+                line=dict(width=2, color=color),
+                hoverinfo='text',
+                hovertext=f"{edge[0]} → {edge[1]}",
+                showlegend=False
+            )
+            edge_traces.append(edge_trace)
+
+    # 노드
+    node_x = []
+    node_y = []
+    node_text = []
+    node_color = []
+
+    for node in G.nodes():
+        if node in pos:
+            x, y = pos[node]
+            node_x.append(x)
+            node_y.append(y)
+            node_text.append(node.replace('_', ' '))
+
+            if '의무' in node:
+                node_color.append('#FFA15A')
+            elif '권리' in node:
+                node_color.append('#636EFA')
+            else:
+                node_color.append('#EF553B')
+
+    node_trace = go.Scatter(
+        x=node_x,
+        y=node_y,
+        mode='markers+text',
+        text=node_text,
+        textposition='top center',
+        textfont=dict(size=8),
+        hoverinfo='text',
+        marker=dict(size=15, color=node_color, line=dict(width=2, color='white')),
+        showlegend=False
+    )
+
+    fig = go.Figure(data=edge_traces + [node_trace])
+
+    fig.update_layout(
+        title="📋 권리 및 의무 관계도",
+        hovermode='closest',
+        margin=dict(b=20, l=5, r=5, t=40),
+        height=400,
+        xaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
+        yaxis=dict(showgrid=False, zeroline=False, showticklabels=False)
+    )
+
+    return fig
+
+def create_conflict_relationship_graph(contracts: Dict, conflicts: List) -> go.Figure:
+    """계약서 간 충돌 관계도"""
+    if not contracts or not conflicts:
+        fig = go.Figure()
+        fig.add_annotation(text="충돌 데이터 없음", xref="paper", yref="paper",
+                         x=0.5, y=0.5, showarrow=False)
+        return fig
+
+    G = nx.DiGraph()
+
+    # 노드 추가
+    for cid in contracts:
+        fname = contracts[cid].get('file_name', cid)
+        G.add_node(cid, label=fname[:20])
+
+    # 충돌 엣지 추가
+    for conflict in conflicts:
+        a_id = conflict.get('contract_a_id')
+        b_id = conflict.get('contract_b_id')
+        severity = conflict.get('severity', 'info')
+
+        if a_id in G.nodes() and b_id in G.nodes():
+            G.add_edge(a_id, b_id, severity=severity,
+                      label=conflict.get('conflict_type', 'Unknown'))
+
+    if not G.edges():
+        fig = go.Figure()
+        fig.add_annotation(text="충돌 관계 없음", xref="paper", yref="paper",
+                         x=0.5, y=0.5, showarrow=False)
+        return fig
+
+    pos = nx.spring_layout(G, k=2, iterations=50)
+
+    # 엣지
+    edge_traces = []
+    severity_color = {'error': '#EF553B', 'warning': '#FFA15A', 'info': '#FED766'}
+
+    for edge in G.edges(data=True):
+        if edge[0] in pos and edge[1] in pos:
+            x0, y0 = pos[edge[0]]
+            x1, y1 = pos[edge[1]]
+
+            severity = edge[2].get('severity', 'info')
+            color = severity_color.get(severity, '#636EFA')
+
+            edge_trace = go.Scatter(
+                x=[x0, x1, None],
+                y=[y0, y1, None],
+                mode='lines',
+                line=dict(width=3, color=color),
+                hoverinfo='text',
+                hovertext=f"{edge[2].get('label', 'Conflict')}<br>({severity})",
+                showlegend=False
+            )
+            edge_traces.append(edge_trace)
+
+    # 노드
+    node_x = []
+    node_y = []
+    node_text = []
+
+    for node in G.nodes():
+        if node in pos:
+            x, y = pos[node]
+            node_x.append(x)
+            node_y.append(y)
+            node_text.append(contracts[node].get('file_name', node)[:15])
+
+    node_trace = go.Scatter(
+        x=node_x,
+        y=node_y,
+        mode='markers+text',
+        text=node_text,
+        textposition='top center',
+        textfont=dict(size=9),
+        hoverinfo='text',
+        marker=dict(size=20, color='#636EFA', line=dict(width=2, color='white')),
+        showlegend=False
+    )
+
+    fig = go.Figure(data=edge_traces + [node_trace])
+
+    fig.update_layout(
+        title="⚠️ 계약서 간 충돌 관계도",
+        hovermode='closest',
+        margin=dict(b=20, l=5, r=5, t=40),
+        height=400,
+        xaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
+        yaxis=dict(showgrid=False, zeroline=False, showticklabels=False)
+    )
+
+    return fig

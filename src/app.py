@@ -10,7 +10,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).parent))
 from database import init_database, save_contract, get_all_contracts, delete_contract, save_conflict, get_conflicts, clear_conflicts_for_pair, get_contract
 from parser import extract_text, parse_contract_basic
-from algorithms import ConflictDetector, calculate_conflict_summary, simulate_new_contract
+from algorithms import ConflictDetector, calculate_conflict_summary, simulate_new_contract, extract_contract_clauses, calculate_risk_score, suggest_contract_improvements
 from visualization import *
 from law_api import get_law_api
 from law_monitor import LawMonitor
@@ -55,6 +55,7 @@ with st.sidebar:
         "📁 계약서 등록",
         "🔍 계약서 비교",
         "⚠️  충돌 분석",
+        "💼 거래 분석",
         "🎯 시뮬레이션",
         "⚖️ 법률 검색",
         "📜 법률 개정",
@@ -492,7 +493,189 @@ elif menu == "⚠️  충돌 분석":
 
                 st.divider()
 
-# 5. 시뮬레이션
+# 5. 거래 분석
+elif menu == "💼 거래 분석":
+    st.header("💼 거래 관계 분석")
+
+    if not st.session_state.contracts:
+        st.info("📌 등록된 계약서가 없습니다.")
+    else:
+        from algorithms import ContractTransactionAnalyzer
+
+        st.subheader("📊 계약서 선택")
+        selected_contract_id = st.selectbox(
+            "분석할 계약서",
+            options=list(st.session_state.contracts.keys()),
+            format_func=lambda x: f"{x}: {st.session_state.contracts[x].get('file_name', 'Unknown')}"
+        )
+
+        contract = st.session_state.contracts[selected_contract_id]
+        analyzer = ContractTransactionAnalyzer()
+        analysis = analyzer.analyze_transaction(contract)
+
+        st.divider()
+
+        # 거래 정보 표시
+        st.subheader("📋 거래 정보")
+
+        col1, col2 = st.columns(2)
+        with col1:
+            st.write("**당사자 정보**")
+            parties = analysis.get('parties', {})
+            st.caption(f"계약자: {parties.get('primary_party', 'N/A')}")
+            st.caption(f"역할: {parties.get('primary_role', 'N/A')}")
+            st.caption(f"계약유형: {parties.get('contract_type', 'N/A')}")
+
+        with col2:
+            st.write("**금액 정보**")
+            amount_info = analysis.get('amount', {})
+            st.caption(f"금액: ₩{amount_info.get('amount', 0):,}")
+            st.caption(f"통화: {amount_info.get('currency', 'KRW')}")
+
+        st.divider()
+
+        # 거래 흐름 표시
+        st.write("**거래 흐름**")
+        payment_dir = analysis.get('payment_direction', {})
+        st.caption(f"지급자: {payment_dir.get('payer', 'N/A')} → 수급자: {payment_dir.get('recipient', 'N/A')}")
+
+        st.divider()
+
+        # 권리 및 의무
+        col1, col2 = st.columns(2)
+        with col1:
+            st.write("**권리**")
+            rights = analysis.get('rights', {})
+            if rights.get('ip_rights'):
+                st.caption(f"🔹 IP 권리: {rights.get('ip_rights')}")
+            if rights.get('exclusivity'):
+                st.caption(f"🔹 독점권: {rights.get('exclusivity')}")
+            if not (rights.get('ip_rights') or rights.get('exclusivity')):
+                st.caption("미확인")
+
+        with col2:
+            st.write("**의무**")
+            obligations = analysis.get('obligations', {})
+            if obligations.get('confidentiality'):
+                st.caption(f"🔹 비밀유지: {obligations.get('confidentiality')}")
+            if obligations.get('non_compete'):
+                st.caption(f"🔹 경업금지: {obligations.get('non_compete')}")
+            if not (obligations.get('confidentiality') or obligations.get('non_compete')):
+                st.caption("미확인")
+
+        st.divider()
+
+        # 계약 기간
+        st.write("**계약 기간**")
+        dates = analysis.get('dates', {})
+        st.caption(f"시작: {dates.get('start_date', 'N/A')} ~ 종료: {dates.get('end_date', 'N/A')}")
+
+        st.divider()
+
+        # 거래 관계 그래프
+        st.write("**거래 관계 네트워크**")
+        contracts_dict = {c_id: st.session_state.contracts[c_id] for c_id in st.session_state.contracts}
+        fig_network = create_transaction_network_graph(contracts_dict)
+        st.plotly_chart(fig_network, use_container_width=True, key="trade_analysis_network")
+
+        st.write("**금전 거래 흐름**")
+        fig_sankey = create_cash_flow_chart(contracts_dict)
+        st.plotly_chart(fig_sankey, use_container_width=True, key="trade_analysis_sankey")
+
+        st.divider()
+
+        st.write("**권리 및 의무 관계**")
+        fig_rights_obs = create_rights_obligations_graph(contracts_dict)
+        st.plotly_chart(fig_rights_obs, use_container_width=True, key="trade_analysis_rights")
+
+        st.write("**계약서 간 충돌 관계**")
+        conflicts_list = st.session_state.conflicts if st.session_state.conflicts else []
+        fig_conflict_rel = create_conflict_relationship_graph(contracts_dict, conflicts_list)
+        st.plotly_chart(fig_conflict_rel, use_container_width=True, key="trade_analysis_conflicts")
+
+        st.divider()
+
+        # ===== 상세 분석 =====
+        st.subheader("📊 상세 분석")
+
+        # 계약 조항 분석
+        st.write("**계약 조항**")
+        clauses = extract_contract_clauses(contract)
+
+        col1, col2 = st.columns(2)
+        with col1:
+            st.write("**기본 정보**")
+            for key, value in clauses.get('기본_정보', {}).items():
+                st.caption(f"• {key}: {value}")
+
+        with col2:
+            st.write("**기간 정보**")
+            for key, value in clauses.get('기간', {}).items():
+                st.caption(f"• {key}: {value}")
+
+        st.divider()
+
+        # 위험도 계산
+        st.write("**위험도 평가**")
+
+        # 해당 계약서와 관련된 충돌 찾기
+        related_conflicts = [c for c in conflicts_list
+                            if c.get('contract_a_id') == selected_contract_id or
+                               c.get('contract_b_id') == selected_contract_id]
+
+        risk_analysis = calculate_risk_score(contract, len(related_conflicts))
+
+        col1, col2 = st.columns([1, 2])
+        with col1:
+            st.metric("위험도", f"{risk_analysis['score']}")
+            st.write(risk_analysis['level'])
+
+        with col2:
+            st.write("**위험 요소**")
+            for factor in risk_analysis['factors']:
+                st.caption(f"• {factor}")
+
+        st.divider()
+
+        # 충돌 정보
+        if related_conflicts:
+            st.write("**발견된 충돌**")
+            for conflict in related_conflicts:
+                severity_map = {"error": "🔴", "warning": "🟠", "info": "🟡"}
+                severity_icon = severity_map.get(conflict.get('severity'), "⚪")
+
+                with st.expander(f"{severity_icon} {conflict.get('conflict_type')}"):
+                    st.write(conflict.get('description', 'N/A'))
+
+                    # 관련 법률 검색
+                    if hasattr(st.session_state, 'law_api') or True:
+                        st.write("**관련 법률**")
+                        try:
+                            law_api = get_law_api()
+                            related_laws = law_api.get_conflict_related_laws(conflict.get('conflict_type', ''))
+
+                            if related_laws:
+                                for law in related_laws[:2]:
+                                    st.caption(f"📋 {law.get('title', 'Unknown')}")
+                                    st.caption(f"출처: {law.get('source', 'Unknown')} | 시행일: {law.get('prom_date', 'N/A')}")
+                            else:
+                                st.caption("관련 법률 없음")
+                        except:
+                            st.caption("법률 정보 조회 불가")
+
+        else:
+            st.info("✓ 발견된 충돌이 없습니다.")
+
+        st.divider()
+
+        # 개선 제안
+        st.write("**계약 개선 제안**")
+        suggestions = suggest_contract_improvements(contract, related_conflicts)
+
+        for suggestion in suggestions:
+            st.info(suggestion)
+
+# 6. 시뮬레이션
 elif menu == "🎯 시뮬레이션":
     st.header("🎯 신규 계약 시뮬레이션")
 
@@ -577,7 +760,7 @@ elif menu == "🎯 시뮬레이션":
             else:
                 st.success("✓ 충돌이 없어 그래프가 필요하지 않습니다.")
 
-# 6. 법률 개정
+# 7. 법률 개정
 elif menu == "📜 법률 개정":
     st.header("📜 법률 개정 감시")
 
@@ -659,7 +842,7 @@ elif menu == "📜 법률 개정":
                 st.success(f"✅ {len(st.session_state.contracts)}개 계약서 재검증 완료")
                 st.info("📌 새로운 법률 위험이 없습니다.")
 
-# 7. 법률 검색
+# 8. 법률 검색
 elif menu == "⚖️ 법률 검색":
     st.header("⚖️ 법률 검색 (법제처 API)")
 
@@ -723,7 +906,7 @@ elif menu == "⚖️ 법률 검색":
             for change in update_info.get('changes', []):
                 st.write(f"• {change}")
 
-# 8. 보고서
+# 9. 보고서
 elif menu == "📋 보고서":
     st.header("📋 분석 보고서")
 
@@ -847,7 +1030,7 @@ elif menu == "📋 보고서":
     else:
         st.info("📌 분석 결과가 없습니다.")
 
-# 9. 설정
+# 10. 설정
 elif menu == "🛠️ 설정":
     st.header("🛠️ 설정")
 

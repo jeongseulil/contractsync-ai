@@ -262,19 +262,30 @@ class AWSKnowledgeBase:
 
     def sync_knowledge_base(self) -> Dict:
         """Knowledge Base 동기화"""
-        # Kendra는 자동 인덱싱을 지원하므로 별도 동기화 불필요
-        # 여기서는 상태 확인만 수행
+        # Bedrock Knowledge Base는 자동 인덱싱을 지원하므로 별도 동기화 불필요
+        # 여기서는 상태 확인만 수행 (retrieve API 호출로 상태 확인)
         try:
-            response = self.kendra_client.describe_index(Id=self.kb_id)
+            bedrock_runtime = boto3.client('bedrock-agent-runtime', region_name=self.region)
+            # 간단한 쿼리로 KB 상태 확인
+            response = bedrock_runtime.retrieve(
+                knowledgeBaseId=self.kb_id,
+                retrievalQuery={'text': 'test'},
+                retrievalConfiguration={
+                    'vectorSearchConfiguration': {
+                        'numberOfResults': 1
+                    }
+                }
+            )
             return {
-                'status': response.get('Status', 'unknown'),
-                'documents': response.get('DocumentMetadataConfigurations', []),
-                'capacity': response.get('CapacityUnits', {})
+                'status': 'active',
+                'documents': len(response.get('retrievalResults', [])),
+                'available': True
             }
         except Exception as e:
             return {
                 'error': str(e),
-                'status': 'unknown'
+                'status': 'unknown',
+                'available': False
             }
 
     def list_s3_files(self, prefix: str = None) -> List[Dict]:

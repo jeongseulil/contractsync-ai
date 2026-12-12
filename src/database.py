@@ -236,7 +236,29 @@ def get_contract(contract_id: str) -> Optional[Dict]:
         conn.close()
 
 def get_all_contracts() -> List[Dict]:
-    """모든 계약서 조회"""
+    """활성 계약서만 조회 (TEST_ 제외, 최대 3개)
+
+    활성 계약서: TEST_로 시작하지 않는 계약서만 포함
+    """
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+
+    try:
+        # 활성 계약서 (TEST_로 시작하지 않는 것)
+        cursor.execute("""
+            SELECT * FROM contracts
+            WHERE contract_id NOT LIKE 'TEST_%'
+            ORDER BY created_at DESC
+            LIMIT ?
+        """, (MAX_CONTRACTS,))
+        rows = cursor.fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+def get_all_contracts_including_test() -> List[Dict]:
+    """모든 계약서 조회 (TEST 포함, 개발/테스트용)"""
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()

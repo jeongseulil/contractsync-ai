@@ -652,11 +652,14 @@ def extract_contract_clauses(contract: Dict) -> Dict:
     clauses = {}
 
     # 기본 조항
+    amount = contract.get('amount')
+    amount_str = f"₩{amount:,}" if amount and isinstance(amount, (int, float)) else "미확인"
+
     clauses['기본_정보'] = {
         '계약자': contract.get('party_name', 'N/A'),
         '역할': contract.get('party_role', 'N/A'),
         '계약유형': contract.get('contract_type', 'N/A'),
-        '금액': f"₩{contract.get('amount', 0):,}",
+        '금액': amount_str,
     }
 
     # 기간 조항
@@ -708,13 +711,13 @@ def calculate_risk_score(contract: Dict, conflicts_count: int) -> Dict:
             factors.append("장기 계약 (1년 초과)")
 
     # 금액이 크면 위험
-    amount = contract.get('amount', 0)
-    if amount > 100000000:
+    amount = contract.get('amount')
+    if amount and isinstance(amount, (int, float)) and amount > 100000000:
         risk_score += 30
-        factors.append(f"고액 계약 (₩{amount:,})")
-    elif amount > 50000000:
+        factors.append(f"고액 계약 (₩{amount:,.0f})")
+    elif amount and isinstance(amount, (int, float)) and amount > 50000000:
         risk_score += 15
-        factors.append(f"중액 계약 (₩{amount:,})")
+        factors.append(f"중액 계약 (₩{amount:,.0f})")
 
     # 독점권이 있으면 위험
     if contract.get('exclusivity_clause'):

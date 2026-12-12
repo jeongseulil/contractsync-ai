@@ -8,5 +8,7 @@ PyPDF2==3.0.1
 python-docx==0.8.11
 boto3==1.33.0
 apscheduler==3.10.4
+schedule==1.2.0
 python-dotenv==1.0.0
 requests>=2.31.0
+pandas>=2.0.0

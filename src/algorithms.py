@@ -1,0 +1,447 @@
+from datetime import datetime
+from typing import Dict, List, Tuple, Optional
+import uuid
+
+def parse_date(date_str: str) -> datetime:
+    """날짜 문자열을 datetime으로 변환"""
+    if not date_str:
+        return None
+    try:
+        return datetime.strptime(date_str, "%Y-%m-%d")
+    except:
+        return None
+
+def days_between(d1: datetime, d2: datetime) -> int:
+    """두 날짜 사이의 일수"""
+    if not d1 or not d2:
+        return 0
+    return abs((d2 - d1).days)
+
+class ContractTransactionAnalyzer:
+    """거래 관계 분석 엔진"""
+
+    def __init__(self):
+        self.transaction_info = {}
+
+    def analyze_transaction(self, contract: Dict) -> Dict:
+        """계약서에서 거래 관계 정보 추출"""
+        analysis = {
+            'contract_id': contract.get('contract_id'),
+            'parties': self._extract_parties(contract),
+            'transaction_target': self._extract_transaction_target(contract),
+            'amount': self._extract_amount(contract),
+            'payment_condition': self._extract_payment_condition(contract),
+            'payment_direction': self._extract_payment_direction(contract),
+            'dates': self._extract_dates(contract),
+            'rights': self._extract_rights(contract),
+            'obligations': self._extract_obligations(contract),
+            'ip_rights': self._extract_ip_rights(contract),
+            'exclusivity_terms': self._extract_exclusivity_terms(contract),
+            'confidentiality': self._extract_confidentiality(contract),
+            'termination_terms': self._extract_termination_terms(contract),
+        }
+        return analysis
+
+    def _extract_parties(self, contract: Dict) -> Dict:
+        """계약 당사자 추출"""
+        return {
+            'primary_party': contract.get('party_name', 'N/A'),
+            'primary_role': contract.get('party_role', 'N/A'),
+            'contract_type': contract.get('contract_type', 'N/A'),
+            'raw_text_evidence': 'party_name' in str(contract)
+        }
+
+    def _extract_transaction_target(self, contract: Dict) -> Dict:
+        """거래 대상 및 목적 추출"""
+        content = contract.get('raw_data', {}).get('content', '')
+
+        return {
+            'purpose': self._find_purpose_in_content(content),
+            'target_description': content[:200] if content else 'N/A',
+            'confirmed': bool(content)
+        }
+
+    def _extract_amount(self, contract: Dict) -> Dict:
+        """계약금액 추출"""
+        amount = contract.get('amount', 0)
+        return {
+            'value': amount,
+            'currency': 'KRW' if amount else 'N/A',
+            'confirmed': amount > 0
+        }
+
+    def _extract_payment_condition(self, contract: Dict) -> Dict:
+        """지급 조건 추출"""
+        content = contract.get('raw_data', {}).get('content', '')
+        payment_info = {
+            'terms': self._find_payment_terms_in_content(content),
+            'timing': self._find_payment_timing_in_content(content),
+            'confirmed': bool(content)
+        }
+        return payment_info
+
+    def _extract_payment_direction(self, contract: Dict) -> Dict:
+        """지급 방향 추출"""
+        payer = contract.get('party_role', '')
+        return {
+            'from': payer,
+            'to': 'Other Party',
+            'confirmed': bool(payer)
+        }
+
+    def _extract_dates(self, contract: Dict) -> Dict:
+        """계약 관련 날짜 추출"""
+        return {
+            'start_date': contract.get('start_date', 'N/A'),
+            'end_date': contract.get('end_date', 'N/A'),
+            'delivery_date': 'N/A',  # 계약서에서 추출 필요
+            'payment_date': 'N/A',   # 계약서에서 추출 필요
+            'confirmed_start': bool(contract.get('start_date')),
+            'confirmed_end': bool(contract.get('end_date'))
+        }
+
+    def _extract_rights(self, contract: Dict) -> List[str]:
+        """권리 추출"""
+        rights = []
+        content = contract.get('raw_data', {}).get('content', '').lower()
+
+        if '권리' in content or '사용권' in content:
+            rights.append('사용권')
+        if '양도' in content or '이전' in content:
+            rights.append('양도권')
+        if '라이센싱' in content or '라이선스' in content:
+            rights.append('라이센싱권')
+
+        return rights if rights else ['N/A']
+
+    def _extract_obligations(self, contract: Dict) -> List[str]:
+        """의무 추출"""
+        obligations = []
+        content = contract.get('raw_data', {}).get('content', '').lower()
+
+        if '의무' in content:
+            obligations.append('계약상 의무')
+        if '책임' in content:
+            obligations.append('책임')
+        if '성능' in content or '이행' in content:
+            obligations.append('성능 이행')
+
+        return obligations if obligations else ['N/A']
+
+    def _extract_ip_rights(self, contract: Dict) -> Dict:
+        """저작권, 소유권 추출"""
+        ip_ownership = contract.get('ip_ownership', 'N/A')
+        content = contract.get('raw_data', {}).get('content', '').lower()
+
+        return {
+            'copyright_owner': ip_ownership,
+            'ownership_type': '지식재산권' if ip_ownership != 'N/A' else '미확인',
+            'usage_rights': 'Yes' if '사용' in content else '미확인',
+            'confirmed': ip_ownership != 'N/A'
+        }
+
+    def _extract_exclusivity_terms(self, contract: Dict) -> Dict:
+        """독점권 및 경업금지 추출"""
+        content = contract.get('raw_data', {}).get('content', '').lower()
+
+        return {
+            'exclusivity': contract.get('exclusivity_clause', False),
+            'non_compete': contract.get('non_compete_clause', False),
+            'exclusivity_scope': '계약 기간 중' if contract.get('exclusivity_clause') else 'N/A',
+            'non_compete_scope': '동일 사업 분야' if contract.get('non_compete_clause') else 'N/A',
+            'confirmed': bool(contract.get('exclusivity_clause') or contract.get('non_compete_clause'))
+        }
+
+    def _extract_confidentiality(self, contract: Dict) -> Dict:
+        """비밀유지 및 기술자료 조건 추출"""
+        security_required = contract.get('security_required', False)
+
+        return {
+            'confidentiality_required': security_required,
+            'retention_period': '2년' if security_required else 'N/A',
+            'tech_data_provision': 'Yes' if security_required else '미확인',
+            'confirmed': security_required
+        }
+
+    def _extract_termination_terms(self, contract: Dict) -> Dict:
+        """계약 해지, 위약금, 손해배상 추출"""
+        content = contract.get('raw_data', {}).get('content', '').lower()
+
+        return {
+            'termination_allowed': '해지' in content or '중단' in content,
+            'termination_condition': '상호 합의' if '합의' in content else '미확인',
+            'penalty_clause': '위약금' in content or '손해배상' in content,
+            'penalty_amount': 'contract_value' if '위약금' in content else 'N/A',
+            'confirmed': '해지' in content
+        }
+
+    def _find_purpose_in_content(self, content: str) -> str:
+        """콘텐츠에서 거래 목적 찾기"""
+        if '개발' in content:
+            return '소프트웨어 개발'
+        elif '용역' in content:
+            return '용역'
+        elif '근로' in content or '고용' in content:
+            return '근로'
+        elif '컨설팅' in content:
+            return '컨설팅'
+        return '미확인'
+
+    def _find_payment_terms_in_content(self, content: str) -> str:
+        """콘텐츠에서 지급 조건 찾기"""
+        if '월급' in content:
+            return '월급'
+        elif '선금' in content:
+            return '선금'
+        elif '지급' in content:
+            return '계약금액'
+        return '미확인'
+
+    def _find_payment_timing_in_content(self, content: str) -> str:
+        """콘텐츠에서 지급 시기 찾기"""
+        if '월' in content and '지급' in content:
+            return '월별 지급'
+        elif '완료' in content and '지급' in content:
+            return '완료 후 지급'
+        return '미확인'
+
+class ConflictDetector:
+    """충돌 탐지 엔진 (규칙 2: 근로시간 삭제)"""
+
+    def __init__(self):
+        self.conflicts = []
+
+    def detect_all_conflicts(self, contract_a: Dict, contract_b: Dict) -> List[Dict]:
+        """두 계약서 간의 충돌 탐지 (규칙 1,3,4,5,6,7,8 - 규칙 2 근로시간 삭제)"""
+        self.conflicts = []
+
+        self._check_period_overlap(contract_a, contract_b)
+        # 규칙 2 삭제: _check_working_hours_total
+        self._check_delivery_overlap(contract_a, contract_b)
+        self._check_date_validity(contract_a, contract_b)
+        self._check_exclusivity_conflict(contract_a, contract_b)
+        self._check_non_compete_conflict(contract_a, contract_b)
+        self._check_ip_double_transfer(contract_a, contract_b)
+        self._check_confidentiality_disclosure_conflict(contract_a, contract_b)
+
+        return self.conflicts
+
+    def _add_conflict(self, rule_num: int, conflict_type: str, severity: str,
+                     description: str, detail: Dict = None):
+        """충돌 추가"""
+        conflict_id = f"CONFLICT_{uuid.uuid4().hex[:8].upper()}"
+        self.conflicts.append({
+            'conflict_id': conflict_id,
+            'rule': rule_num,
+            'type': conflict_type,
+            'severity': severity,
+            'description': description,
+            'detail': detail or {}
+        })
+
+    def _check_period_overlap(self, contract_a: Dict, contract_b: Dict):
+        """규칙 1: 계약기간 중복 검사 (위험 후보, 법적 충돌 아님)"""
+        start_a = parse_date(contract_a.get('start_date'))
+        end_a = parse_date(contract_a.get('end_date'))
+        start_b = parse_date(contract_b.get('start_date'))
+        end_b = parse_date(contract_b.get('end_date'))
+
+        if not all([start_a, end_a, start_b, end_b]):
+            return
+
+        if start_a <= end_b and start_b <= end_a:
+            overlap_start = max(start_a, start_b)
+            overlap_end = min(end_a, end_b)
+            days = days_between(overlap_start, overlap_end)
+
+            self._add_conflict(
+                1,
+                "계약기간 중복",
+                "info",
+                f"두 계약의 기간이 {days}일 동안 겹칩니다. (법적 충돌 여부는 추가 검증 필요)",
+                {
+                    'overlap_start': overlap_start.strftime("%Y-%m-%d"),
+                    'overlap_end': overlap_end.strftime("%Y-%m-%d"),
+                    'days': days
+                }
+            )
+
+    def _check_delivery_overlap(self, contract_a: Dict, contract_b: Dict):
+        """규칙 3: 납품 일정 근접 검사"""
+        end_a = parse_date(contract_a.get('end_date'))
+        end_b = parse_date(contract_b.get('end_date'))
+
+        if not (end_a and end_b):
+            return
+
+        days_diff = days_between(end_a, end_b)
+        if days_diff <= 7:
+            self._add_conflict(
+                3,
+                "납품 일정 근접",
+                "info",
+                f"두 계약의 종료일이 {days_diff}일 차이로 가깝습니다. (일정 조율 권장)",
+                {
+                    'end_a': end_a.strftime("%Y-%m-%d"),
+                    'end_b': end_b.strftime("%Y-%m-%d"),
+                    'days_diff': days_diff
+                }
+            )
+
+    def _check_date_validity(self, contract_a: Dict, contract_b: Dict):
+        """규칙 4: 계약 시작일 및 종료일 오류"""
+        for idx, contract in enumerate([contract_a, contract_b], 1):
+            start = parse_date(contract.get('start_date'))
+            end = parse_date(contract.get('end_date'))
+
+            if start and end and start > end:
+                self._add_conflict(
+                    4,
+                    "계약 날짜 오류",
+                    "error",
+                    f"계약서 {idx}: 시작일({start.strftime('%Y-%m-%d')})이 종료일({end.strftime('%Y-%m-%d')})보다 뒤에 있습니다.",
+                    {
+                        'contract_index': idx,
+                        'start_date': start.strftime("%Y-%m-%d"),
+                        'end_date': end.strftime("%Y-%m-%d")
+                    }
+                )
+
+    def _check_exclusivity_conflict(self, contract_a: Dict, contract_b: Dict):
+        """규칙 5: 독점계약 충돌 가능성"""
+        exclusivity_a = contract_a.get('exclusivity_clause', False)
+        exclusivity_b = contract_b.get('exclusivity_clause', False)
+
+        if exclusivity_a or exclusivity_b:
+            start_a = parse_date(contract_a.get('start_date'))
+            end_a = parse_date(contract_a.get('end_date'))
+            start_b = parse_date(contract_b.get('start_date'))
+            end_b = parse_date(contract_b.get('end_date'))
+
+            if all([start_a, end_a, start_b, end_b]):
+                if start_a <= end_b and start_b <= end_a:
+                    self._add_conflict(
+                        5,
+                        "독점계약 충돌 가능성",
+                        "warning",
+                        f"독점 조항이 있는 계약이 중복됩니다. 상세 조항 검토 필요.",
+                        {
+                            'exclusivity_a': exclusivity_a,
+                            'exclusivity_b': exclusivity_b,
+                            'overlap_period': f"{max(start_a, start_b).strftime('%Y-%m-%d')} ~ {min(end_a, end_b).strftime('%Y-%m-%d')}"
+                        }
+                    )
+
+    def _check_non_compete_conflict(self, contract_a: Dict, contract_b: Dict):
+        """규칙 6: 경업 제한 충돌 가능성"""
+        non_compete_a = contract_a.get('non_compete_clause', False)
+        non_compete_b = contract_b.get('non_compete_clause', False)
+
+        if non_compete_a or non_compete_b:
+            party_a = contract_a.get('party_name', '')
+            party_b = contract_b.get('party_name', '')
+
+            start_a = parse_date(contract_a.get('start_date'))
+            end_a = parse_date(contract_a.get('end_date'))
+            start_b = parse_date(contract_b.get('start_date'))
+            end_b = parse_date(contract_b.get('end_date'))
+
+            if all([start_a, end_a, start_b, end_b]):
+                if start_a <= end_b and start_b <= end_a:
+                    self._add_conflict(
+                        6,
+                        "경업 제한 충돌 가능성",
+                        "warning",
+                        f"경업 제한 조항이 있는 계약이 중복됩니다. 조항 검토 필요.",
+                        {
+                            'non_compete_a': non_compete_a,
+                            'non_compete_b': non_compete_b,
+                            'party_a': party_a,
+                            'party_b': party_b,
+                            'overlap_period': f"{max(start_a, start_b).strftime('%Y-%m-%d')} ~ {min(end_a, end_b).strftime('%Y-%m-%d')}"
+                        }
+                    )
+
+    def _check_ip_double_transfer(self, contract_a: Dict, contract_b: Dict):
+        """규칙 7: 동일 지식재산권 중복 양도"""
+        ip_a = contract_a.get('ip_ownership')
+        ip_b = contract_b.get('ip_ownership')
+
+        if ip_a and ip_b and ip_a != ip_b:
+            if contract_a.get('contract_type') == contract_b.get('contract_type'):
+                self._add_conflict(
+                    7,
+                    "지식재산권 소유권 충돌",
+                    "warning",
+                    f"두 계약에서 지식재산권 소유권이 다릅니다 (A: {ip_a}, B: {ip_b}). 소유권 명확화 필요.",
+                    {
+                        'ip_ownership_a': ip_a,
+                        'ip_ownership_b': ip_b
+                    }
+                )
+
+    def _check_confidentiality_disclosure_conflict(self, contract_a: Dict, contract_b: Dict):
+        """규칙 8: 비밀유지 의무 충돌 가능성"""
+        security_a = contract_a.get('security_required')
+        security_b = contract_b.get('security_required')
+
+        if security_a and security_b:
+            self._add_conflict(
+                8,
+                "비밀유지 의무 충돌 가능성",
+                "info",
+                "두 계약 모두 비밀유지 의무가 있어 정보 공유 시 조율이 필요합니다.",
+                {
+                    'security_a': security_a,
+                    'security_b': security_b
+                }
+            )
+
+def calculate_conflict_summary(conflicts: List[Dict]) -> Dict:
+    """충돌 요약 계산"""
+    summary = {
+        'total_conflicts': len(conflicts),
+        'by_severity': {
+            'error': 0,
+            'warning': 0,
+            'info': 0
+        },
+        'by_rule': {},
+        'conflicts': conflicts
+    }
+
+    for conflict in conflicts:
+        severity = conflict.get('severity', 'info')
+        summary['by_severity'][severity] = summary['by_severity'].get(severity, 0) + 1
+
+        rule = conflict.get('rule')
+        if rule not in summary['by_rule']:
+            summary['by_rule'][rule] = 0
+        summary['by_rule'][rule] += 1
+
+    return summary
+
+def simulate_new_contract(contract_a: Dict, contract_b: Dict,
+                         new_contract: Dict, existing_contracts: List[Dict] = None) -> Dict:
+    """신규 계약 시뮬레이션"""
+    detector = ConflictDetector()
+
+    conflicts_with_a = detector.detect_all_conflicts(contract_a, new_contract)
+    detector.conflicts = []
+    conflicts_with_b = detector.detect_all_conflicts(contract_b, new_contract)
+
+    result = {
+        'conflicts_with_a': conflicts_with_a,
+        'conflicts_with_b': conflicts_with_b,
+        'total_conflicts': len(conflicts_with_a) + len(conflicts_with_b),
+        'recommendation': ""
+    }
+
+    if result['total_conflicts'] == 0:
+        result['recommendation'] = "✓ 신규 계약 체결 가능 (충돌 없음)"
+    elif result['total_conflicts'] <= 2:
+        result['recommendation'] = "⚠️ 주의 필요 (경미한 충돌)"
+    else:
+        result['recommendation'] = "❌ 협상 필요 (심각한 충돌)"
+
+    return result

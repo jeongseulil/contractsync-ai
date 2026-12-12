@@ -11,7 +11,11 @@ sys.path.insert(0, str(Path(__file__).parent))
 from database import init_database, save_contract, get_all_contracts, delete_contract, save_conflict, get_conflicts, clear_conflicts_for_pair, get_contract
 from parser import extract_text, parse_contract_basic
 from algorithms import ConflictDetector, calculate_conflict_summary, simulate_new_contract, extract_contract_clauses, calculate_risk_score, suggest_contract_improvements
-from visualization import *
+from visualization import (
+    create_conflict_type_chart,
+    create_risk_assessment_chart,
+    create_conflict_severity_chart
+)
 from law_api import get_law_api
 from law_monitor import LawMonitor
 from law_integration import get_law_integration
@@ -31,34 +35,85 @@ st.set_page_config(
 # 한국어 설정 및 글자 겹침 해결
 st.markdown("""
     <style>
-    * { font-family: 'Noto Sans KR', 'Arial', sans-serif; }
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400,0,0');
+
+    * { font-family: 'Noto Sans KR', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Helvetica Neue', sans-serif; }
+
+    /* Material Symbols 아이콘 폰트 명시 */
+    .material-symbols-rounded, svg use, button svg {
+        font-family: 'Material Symbols Rounded' !important;
+        font-weight: normal !important;
+        font-style: normal !important;
+        font-size: 24px !important;
+        display: inline-block !important;
+        line-height: 1 !important;
+        text-transform: none !important;
+        letter-spacing: normal !important;
+        word-wrap: normal !important;
+        white-space: nowrap !important;
+        direction: ltr !important;
+        -webkit-font-smoothing: antialiased !important;
+        text-rendering: optimizeLegibility !important;
+        -moz-osx-font-smoothing: grayscale !important;
+    }
+
+    /* Streamlit 본문 텍스트 */
+    p, span, label, div:not(.material-symbols-rounded) {
+        font-family: 'Noto Sans KR', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Helvetica Neue', sans-serif !important;
+    }
 
     /* Expander 아이콘 겹침 해결 */
     .streamlit-expanderHeader {
         padding: 0.5rem 0.5rem 0.5rem 2.5rem !important;
         font-weight: 500;
+        display: flex !important;
+        align-items: center !important;
+        gap: 0.75rem !important;
     }
 
     .streamlit-expanderHeader svg {
         left: 0.5rem !important;
-        min-width: 1.5rem;
+        min-width: 1.5rem !important;
+        flex-shrink: 0 !important;
     }
 
     .streamlit-expanderHeader p {
         margin: 0 !important;
         word-break: break-word;
         overflow-wrap: break-word;
+        flex: 1;
     }
 
     /* 버튼 텍스트 겹침 해결 */
     .stButton > button {
         padding: 0.5rem 1.5rem !important;
         min-width: 100px !important;
+        display: flex !important;
+        align-items: center !important;
+        gap: 0.5rem !important;
+    }
+
+    .stButton svg {
+        flex-shrink: 0 !important;
+    }
+
+    /* 파일 업로드 버튼 */
+    .stFileUploader {
+        padding: 0.5rem !important;
+    }
+
+    .stFileUploader > div > div {
+        min-height: 2.5rem !important;
     }
 
     /* 메트릭 텍스트 겹침 해결 */
     .stMetric {
         padding: 0.5rem !important;
+    }
+
+    .stMetric > label {
+        font-family: 'Noto Sans KR', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Helvetica Neue', sans-serif !important;
     }
 
     /* 세션 상태 표시 */
@@ -70,11 +125,36 @@ st.markdown("""
     .stRadio > div > label {
         padding-left: 1.5rem !important;
         padding-right: 1rem !important;
+        display: flex !important;
+        align-items: center !important;
+        gap: 0.5rem !important;
     }
 
     /* 셀렉트박스 겹침 해결 */
     .stSelectbox > div > div {
         min-height: 2.5rem !important;
+    }
+
+    /* 다운로드 버튼 겹침 해결 */
+    .stDownloadButton > button {
+        padding: 0.5rem 1.5rem !important;
+        display: flex !important;
+        align-items: center !important;
+        gap: 0.5rem !important;
+    }
+
+    /* 헤더 및 제목 텍스트 */
+    h1, h2, h3, h4, h5, h6 {
+        font-family: 'Noto Sans KR', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Helvetica Neue', sans-serif !important;
+    }
+
+    /* 다크모드 텍스트 가독성 유지 */
+    .dark-mode-label {
+        color: #e0e0e0 !important;
+    }
+
+    .light-mode-label {
+        color: #262730 !important;
     }
     </style>
 """, unsafe_allow_html=True)
@@ -646,17 +726,6 @@ elif menu == "💼 거래 분석":
         st.write("**계약 기간**")
         dates = analysis.get('dates', {})
         st.caption(f"시작: {dates.get('start_date', 'N/A')} ~ 종료: {dates.get('end_date', 'N/A')}")
-
-        st.divider()
-
-        st.write("**권리 및 의무 관계**")
-        fig_rights_obs = create_rights_obligations_graph(contracts_dict)
-        st.plotly_chart(fig_rights_obs, use_container_width=True, key="trade_analysis_rights")
-
-        st.write("**계약서 간 충돌 관계**")
-        conflicts_list = st.session_state.conflicts if st.session_state.conflicts else []
-        fig_conflict_rel = create_conflict_relationship_graph(contracts_dict, conflicts_list)
-        st.plotly_chart(fig_conflict_rel, use_container_width=True, key="trade_analysis_conflicts")
 
         st.divider()
 

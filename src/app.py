@@ -110,156 +110,214 @@ if menu == "📊 대시보드":
 
 # 2. 계약서 등록
 elif menu == "📁 계약서 등록":
-    st.header("📁 계약서 등록")
+    st.header("📁 계약서 등록 및 관리")
+
+    # DB에서 최신 계약서 조회
+    contracts_from_db = get_all_contracts()
+    db_count = len(contracts_from_db)
+
+    # 세션 상태 동기화
+    st.session_state.contracts = {c.get('contract_id'): c for c in contracts_from_db}
 
     col1, col2 = st.columns([2, 1])
     with col1:
-        st.markdown(f"**현재: {len(st.session_state.contracts)}/3**")
+        st.markdown(f"**📊 현재 등록: {db_count}/3개**")
 
-    if len(st.session_state.contracts) < 3:
+    st.divider()
+
+    # ===== 등록된 계약서 목록 표시 (항상 표시) =====
+    if db_count > 0:
+        st.subheader("📋 등록된 계약서")
+
+        for idx, contract in enumerate(contracts_from_db, 1):
+            cid = contract.get('contract_id')
+            fname = contract.get('file_name', 'Unknown')
+            ctype = contract.get('contract_type', 'Unknown')
+            party = contract.get('party_name', 'Unknown')
+            amount = contract.get('amount') or 0
+            start_date = contract.get('start_date', 'Unknown')
+            end_date = contract.get('end_date', 'Unknown')
+            created_at = contract.get('created_at', 'Unknown')
+
+            with st.container(border=True):
+                col1, col2, col3, col4, col5 = st.columns([2, 2, 1, 0.8, 0.8])
+
+                with col1:
+                    st.write(f"**{idx}. {fname}**")
+                    st.caption(f"유형: {ctype} | 당사자: {party}")
+
+                with col2:
+                    st.caption(f"금액: ₩{int(amount):,} | 기간: {start_date} ~ {end_date}")
+                    st.caption(f"등록일: {created_at[:10]}")
+
+                with col3:
+                    if st.button("⬇️", key=f"dl_{cid}", help="다운로드", use_container_width=True):
+                        # 계약서 데이터 다운로드
+                        raw_data = contract.get('raw_data', {})
+                        if isinstance(raw_data, str):
+                            raw_data = json.loads(raw_data)
+
+                        st.download_button(
+                            label="📥 다운로드",
+                            data=json.dumps(raw_data, ensure_ascii=False, indent=2).encode('utf-8'),
+                            file_name=fname,
+                            key=f"download_btn_{cid}"
+                        )
+
+                with col4:
+                    if st.button("🗑️", key=f"del_{cid}", help="삭제", use_container_width=True):
+                        st.session_state.show_delete_confirm = cid
+
+                with col5:
+                    if st.button("ℹ️", key=f"info_{cid}", help="상세", use_container_width=True):
+                        st.session_state.show_detail = cid
+
+        # 삭제 확인 모달
+        if hasattr(st.session_state, 'show_delete_confirm') and st.session_state.show_delete_confirm:
+            cid_to_delete = st.session_state.show_delete_confirm
+            contract_to_delete = next((c for c in contracts_from_db if c.get('contract_id') == cid_to_delete), None)
+
+            if contract_to_delete:
+                st.warning(f"⚠️ **다음 계약서를 삭제하시겠습니까?**\n\n`{contract_to_delete.get('file_name')}`")
+
+                col_yes, col_no = st.columns(2)
+                with col_yes:
+                    if st.button("✓ 삭제 확인", key="confirm_del", use_container_width=True):
+                        success, msg = delete_contract(cid_to_delete)
+                        if success:
+                            st.session_state.show_delete_confirm = None
+                            st.success(f"✓ {contract_to_delete.get('file_name')} 삭제됨")
+                            st.session_state.conflicts = get_conflicts()
+                            st.rerun()
+                        else:
+                            st.error(f"✗ {msg}")
+
+                with col_no:
+                    if st.button("✕ 취소", key="cancel_del", use_container_width=True):
+                        st.session_state.show_delete_confirm = None
+                        st.rerun()
+
         st.divider()
+
+        # 전체 삭제
+        if db_count > 0:
+            if st.button("🗑️ 모든 계약서 삭제", use_container_width=True):
+                st.session_state.show_delete_all = True
+
+        if hasattr(st.session_state, 'show_delete_all') and st.session_state.show_delete_all:
+            st.warning(f"⚠️ **모든 {db_count}개의 계약서를 삭제하시겠습니까?** 이는 되돌릴 수 없습니다.")
+            col_yes, col_no = st.columns(2)
+
+            with col_yes:
+                if st.button("✓ 모두 삭제 확인", key="confirm_del_all", use_container_width=True):
+                    for contract in contracts_from_db:
+                        success, msg = delete_contract(contract.get('contract_id'))
+
+                    st.session_state.show_delete_all = False
+                    st.session_state.contracts.clear()
+                    st.session_state.conflicts = []
+                    st.success("✓ 모든 계약서가 삭제되었습니다")
+                    st.rerun()
+
+            with col_no:
+                if st.button("✕ 취소", key="cancel_del_all", use_container_width=True):
+                    st.session_state.show_delete_all = False
+                    st.rerun()
+
+    else:
+        st.info("📌 등록된 계약서가 없습니다.")
+
+    st.divider()
+
+    # ===== 신규 업로드 영역 =====
+    st.subheader("➕ 신규 계약서 등록")
+
+    if db_count >= 3:
+        st.warning(f"⚠️ 최대 3개 계약서 등록 한도에 도달했습니다. ({db_count}/3)\n\n기존 계약서를 삭제한 후 새로운 계약서를 등록할 수 있습니다.")
+    else:
+        st.caption(f"최대 {3 - db_count}개 더 등록 가능")
 
         uploaded_files = st.file_uploader(
             "계약서 파일 선택",
             type=["pdf", "docx", "txt"],
-            accept_multiple_files=True
+            accept_multiple_files=True,
+            disabled=(db_count >= 3)
         )
 
-        if uploaded_files:
+        if uploaded_files and db_count < 3:
             if st.button("✅ 계약서 등록", use_container_width=True):
+                import hashlib
+
+                successful = 0
+                failed = 0
+                messages = []
+
                 for uf in uploaded_files:
-                    file_path = UPLOAD_DIR / uf.name
-                    with open(file_path, "wb") as f:
-                        f.write(uf.getbuffer())
+                    try:
+                        # 파일 저장
+                        file_path = UPLOAD_DIR / uf.name
+                        file_data = uf.getbuffer()
 
-                    # 텍스트 추출
-                    text = extract_text(str(file_path))
+                        # SHA-256 해시 계산
+                        file_hash = hashlib.sha256(file_data).hexdigest()
 
-                    # 계약서 분석
-                    parsed = parse_contract_basic(text)
+                        with open(file_path, "wb") as f:
+                            f.write(file_data)
 
-                    # DB 저장
-                    contract_id = f"CONTRACT_{len(st.session_state.contracts) + 1:03d}"
-                    contract_data = {
-                        'file_name': uf.name,
-                        'file_path': str(file_path),
-                        'contract_type': parsed.get('contract_type'),
-                        'party_name': parsed.get('party_name'),
-                        'party_role': parsed.get('party_role'),
-                        'amount': parsed.get('amount'),
-                        'start_date': parsed.get('start_date'),
-                        'end_date': parsed.get('end_date'),
-                        'vacation_days': parsed.get('vacation_days'),
-                        'security_required': parsed.get('security_required'),
-                        'ip_ownership': parsed.get('ip_ownership'),
-                        'raw_data': parsed
-                    }
+                        # 텍스트 추출
+                        text = extract_text(str(file_path))
 
-                    save_contract(contract_id, contract_data)
-                    st.session_state.contracts[contract_id] = contract_data
+                        # 계약서 분석
+                        parsed = parse_contract_basic(text)
 
-                st.success(f"✅ {len(uploaded_files)}개 계약서가 등록되었습니다!")
-                st.rerun()
+                        # 계약서 ID 생성 (UUID 기반)
+                        contract_id = str(uuid.uuid4())[:12]
 
-        st.divider()
-        st.subheader("📋 등록된 계약서 관리")
+                        contract_data = {
+                            'file_name': uf.name,
+                            'file_path': str(file_path),
+                            'contract_type': parsed.get('contract_type'),
+                            'party_name': parsed.get('party_name'),
+                            'party_role': parsed.get('party_role'),
+                            'amount': parsed.get('amount'),
+                            'start_date': parsed.get('start_date'),
+                            'end_date': parsed.get('end_date'),
+                            'vacation_days': parsed.get('vacation_days'),
+                            'security_required': parsed.get('security_required'),
+                            'ip_ownership': parsed.get('ip_ownership'),
+                            'raw_data': parsed
+                        }
 
-        if st.session_state.contracts:
-            # 계약서 목록
-            for cid, cdata in st.session_state.contracts.items():
-                with st.container(border=True):
-                    col1, col2, col3, col4 = st.columns([2, 2, 1, 1])
+                        # DB 저장 (등록 개수 제한 및 중복 검사)
+                        success, msg = save_contract(contract_id, contract_data, file_hash)
 
-                    with col1:
-                        st.write(f"**{cid}**")
-                        st.caption(f"파일: {cdata.get('file_name')}")
+                        if success:
+                            st.session_state.contracts[contract_id] = contract_data
+                            successful += 1
+                            messages.append(f"✓ {uf.name}")
+                        else:
+                            failed += 1
+                            messages.append(f"✗ {uf.name}: {msg}")
 
-                    with col2:
-                        file_size = len(str(cdata.get('raw_data', {})))
-                        st.caption(f"크기: {file_size} bytes")
+                    except Exception as e:
+                        failed += 1
+                        messages.append(f"✗ {uf.name}: 오류 - {str(e)}")
 
-                    with col3:
-                        # 개별 삭제
-                        if st.button("🗑️ 삭제", key=f"del_{cid}", use_container_width=True):
-                            delete_contract(cid)
-                            if cid in st.session_state.contracts:
-                                del st.session_state.contracts[cid]
-                            st.session_state.conflicts = get_conflicts()
-                            st.success(f"✓ {cid} 삭제됨")
-                            st.rerun()
+                # 결과 표시
+                st.divider()
+                for msg in messages:
+                    if msg.startswith("✓"):
+                        st.success(msg)
+                    else:
+                        st.warning(msg)
 
-                    with col4:
-                        # 다운로드
-                        st.download_button(
-                            label="⬇️",
-                            data=str(cdata.get('raw_data', {})).encode('utf-8'),
-                            file_name=cdata.get('file_name', 'contract.txt'),
-                            key=f"download_{cid}",
-                            use_container_width=True,
-                            help="원본 계약서 다운로드"
-                        )
+                if successful > 0:
+                    st.success(f"✅ {successful}개 계약서 등록 완료!")
+                    st.session_state.conflicts = get_conflicts()
+                    st.rerun()
+                elif failed > 0:
+                    st.error(f"❌ 모든 등록 실패")
 
-            st.divider()
-
-            # 전체 관리 버튼
-            col1, col2, col3 = st.columns(3)
-
-            with col1:
-                if st.button("🔄 계약서 교체", use_container_width=True):
-                    st.info("📌 기존 계약서를 선택 후 새 파일을 업로드하면 교체됩니다.")
-                    if st.session_state.contracts:
-                        replace_cid = st.selectbox(
-                            "교체할 계약서 선택",
-                            options=list(st.session_state.contracts.keys()),
-                            format_func=lambda x: f"{x}: {st.session_state.contracts[x].get('file_name', 'Unknown')}"
-                        )
-
-                        new_files = st.file_uploader(
-                            "새로운 계약서 파일 선택",
-                            type=['txt', 'pdf', 'docx'],
-                            accept_multiple_files=False,
-                            key="replace_uploader"
-                        )
-
-                        if new_files:
-                            new_text = extract_text(new_files)
-                            if new_text:
-                                new_data = parse_contract_basic(new_text)
-                                new_data['file_name'] = new_files.name
-                                new_data['raw_data'] = {'content': new_text}
-
-                                delete_contract(replace_cid)
-                                save_contract(replace_cid, new_data)
-                                st.session_state.contracts[replace_cid] = new_data
-                                st.session_state.conflicts = get_conflicts()
-
-                                st.success(f"✓ 계약서 교체 완료: {replace_cid}")
-                                st.rerun()
-
-            with col2:
-                if st.button("🗑️ 전체 삭제", use_container_width=True):
-                    st.warning("⚠️ 모든 계약서를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.")
-                    col_yes, col_no = st.columns(2)
-                    with col_yes:
-                        if st.button("✓ 확인 (삭제)", key="confirm_delete_all", use_container_width=True):
-                            for cid in list(st.session_state.contracts.keys()):
-                                delete_contract(cid)
-                            st.session_state.contracts.clear()
-                            st.session_state.conflicts = []
-                            st.success("✓ 모든 계약서가 삭제되었습니다")
-                            st.rerun()
-                    with col_no:
-                        if st.button("✕ 취소", key="cancel_delete_all", use_container_width=True):
-                            st.info("삭제가 취소되었습니다")
-
-            with col3:
-                st.write(f"**등록된 계약서**: {len(st.session_state.contracts)}/3")
-
-        else:
-            st.info("📌 등록된 계약서가 없습니다. 위에서 계약서를 등록하세요.")
-
-    else:
-        st.warning("⚠️ 최대 3개 계약서에 도달했습니다.")
 
 # 3. 계약서 비교
 elif menu == "🔍 계약서 비교":

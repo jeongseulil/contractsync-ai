@@ -1,10 +1,12 @@
 import sqlite3
 import json
+import hashlib
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 DB_PATH = Path("/home/ec2-user/contractsync-ai/data/contracts.db")
+MAX_CONTRACTS = 3
 
 def init_database():
     """데이터베이스 초기화"""
@@ -19,6 +21,7 @@ def init_database():
             contract_id TEXT PRIMARY KEY,
             file_name TEXT NOT NULL,
             file_path TEXT,
+            file_hash TEXT,
             contract_type TEXT,
             party_name TEXT,
             party_role TEXT,
@@ -65,22 +68,64 @@ def init_database():
     conn.commit()
     conn.close()
 
-def save_contract(contract_id: str, contract_data: Dict) -> bool:
-    """계약서 저장"""
+def check_duplicate(file_hash: str) -> Optional[str]:
+    """중복 파일 검사 (SHA-256 해시)"""
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
 
     try:
+        cursor.execute("SELECT contract_id FROM contracts WHERE file_hash = ?", (file_hash,))
+        result = cursor.fetchone()
+        return result[0] if result else None
+    finally:
+        conn.close()
+
+def can_save_contract() -> Tuple[bool, str]:
+    """계약서 저장 가능 여부 확인"""
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute("SELECT COUNT(*) FROM contracts")
+        count = cursor.fetchone()[0]
+
+        if count >= MAX_CONTRACTS:
+            return False, f"최대 {MAX_CONTRACTS}개까지 등록 가능합니다. 현재: {count}개"
+
+        return True, ""
+    finally:
+        conn.close()
+
+def save_contract(contract_id: str, contract_data: Dict, file_hash: str = None) -> Tuple[bool, str]:
+    """계약서 저장 (등록 개수 제한 적용)"""
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+
+    try:
+        # 등록 개수 확인
+        cursor.execute("SELECT COUNT(*) FROM contracts")
+        count = cursor.fetchone()[0]
+
+        if count >= MAX_CONTRACTS:
+            return False, f"최대 {MAX_CONTRACTS}개까지 등록 가능합니다. ({count}개 등록됨)"
+
+        # 중복 검사
+        if file_hash:
+            existing = check_duplicate(file_hash)
+            if existing:
+                return False, f"동일한 파일이 이미 등록되어 있습니다. (ID: {existing})"
+
         cursor.execute("""
             INSERT OR REPLACE INTO contracts
-            (contract_id, file_name, file_path, contract_type, party_name, party_role,
+            (contract_id, file_name, file_path, file_hash, contract_type, party_name, party_role,
              amount, start_date, end_date, working_hours_per_week, vacation_days,
              security_required, ip_ownership, raw_data, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             contract_id,
             contract_data.get('file_name'),
             contract_data.get('file_path'),
+            file_hash,
             contract_data.get('contract_type'),
             contract_data.get('party_name'),
             contract_data.get('party_role'),
@@ -96,10 +141,9 @@ def save_contract(contract_id: str, contract_data: Dict) -> bool:
         ))
 
         conn.commit()
-        return True
+        return True, "저장 완료"
     except Exception as e:
-        print(f"❌ 계약서 저장 실패: {e}")
-        return False
+        return False, f"계약서 저장 실패: {str(e)}"
     finally:
         conn.close()
 
@@ -132,19 +176,39 @@ def get_all_contracts() -> List[Dict]:
     finally:
         conn.close()
 
-def delete_contract(contract_id: str) -> bool:
-    """계약서 삭제"""
+def delete_contract(contract_id: str) -> Tuple[bool, str]:
+    """계약서 삭제 (파일 및 DB 정보 모두 삭제)"""
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
 
     try:
+        # 계약서 정보 조회 (파일 경로 확인)
+        cursor.execute("SELECT file_path FROM contracts WHERE contract_id = ?", (contract_id,))
+        result = cursor.fetchone()
+
+        if not result:
+            return False, "계약서를 찾을 수 없습니다."
+
+        file_path = result[0]
+
+        # 파일 삭제 (경로 검증)
+        if file_path:
+            path = Path(file_path)
+            # 프로젝트 디렉터리 내 파일만 삭제 (보안)
+            if path.exists() and str(path).startswith('/home/ec2-user/contractsync-ai/data/uploads'):
+                try:
+                    path.unlink()
+                except Exception as e:
+                    print(f"파일 삭제 실패: {e}")
+
+        # DB에서 삭제
         cursor.execute("DELETE FROM contracts WHERE contract_id = ?", (contract_id,))
         cursor.execute("DELETE FROM conflicts WHERE contract_a_id = ? OR contract_b_id = ?", (contract_id, contract_id))
+
         conn.commit()
-        return True
+        return True, "삭제 완료"
     except Exception as e:
-        print(f"❌ 계약서 삭제 실패: {e}")
-        return False
+        return False, f"삭제 실패: {str(e)}"
     finally:
         conn.close()
 

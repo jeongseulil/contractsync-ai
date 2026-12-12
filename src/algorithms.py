@@ -605,3 +605,155 @@ def suggest_contract_improvements(contract: Dict, conflicts: List) -> List:
             suggestions.append(f"⚠️ 경업금지 조항이 충돌합니다. 명확한 경업 범위를 정의하세요.")
 
     return suggestions if suggestions else ["✓ 추가 개선이 필요 없습니다."]
+
+# ============ 자동 재검증 시스템 ============
+
+def identify_affected_contracts(law_revision: Dict, all_contracts: List[Dict]) -> List[str]:
+    """법률 개정과 관련된 계약서 식별"""
+    affected_contract_ids = []
+
+    law_id = law_revision.get('law_id', '')
+    law_name = law_revision.get('law_name', '')
+
+    # 법률별 관련 계약 조항 매핑
+    law_keyword_map = {
+        '민법': ['계약', '권리', '의무', '책임'],
+        '근로기준법': ['고용', '근로자', '휴가', '업무시간'],
+        '저작권법': ['저작권', 'IP', '이용권', '저작재산권'],
+        '약관규제법': ['약관', '불공정', '부당'],
+        '부정경쟁법': ['영업비밀', '경업금지', '독점']
+    }
+
+    keywords = law_keyword_map.get(law_name, [])
+
+    for contract in all_contracts:
+        contract_id = contract.get('contract_id', '')
+        raw_data = contract.get('raw_data', {})
+
+        # raw_data가 문자열이면 파싱
+        if isinstance(raw_data, str):
+            import json
+            try:
+                raw_data = json.loads(raw_data)
+            except:
+                raw_data = {}
+
+        # 계약서 내용에서 관련 키워드 검색
+        contract_text = str(contract).lower()
+
+        for keyword in keywords:
+            if keyword.lower() in contract_text:
+                if contract_id not in affected_contract_ids:
+                    affected_contract_ids.append(contract_id)
+                break
+
+    return affected_contract_ids
+
+def revalidate_contract(contract: Dict, detector: 'ConflictDetector', all_contracts: List[Dict]) -> Dict:
+    """계약서 자동 재검증"""
+    result = {
+        'contract_id': contract.get('contract_id'),
+        'previous_conflicts': 0,
+        'new_conflicts': 0,
+        'previous_risk_score': 0,
+        'new_risk_score': 0,
+        'changes': []
+    }
+
+    try:
+        # 새 충돌 감지
+        new_conflicts = []
+
+        for other_contract in all_contracts:
+            if other_contract.get('contract_id') == contract.get('contract_id'):
+                continue
+
+            conflicts = detector.detect_all_conflicts(contract, other_contract)
+            new_conflicts.extend(conflicts)
+
+        result['new_conflicts'] = len(new_conflicts)
+
+        # 새 위험도 계산
+        new_risk = calculate_risk_score(contract, len(new_conflicts))
+        result['new_risk_score'] = new_risk['score']
+
+        # 변화 감지
+        if result['new_conflicts'] > result['previous_conflicts']:
+            result['changes'].append(f"⚠️ 새로운 충돌 {result['new_conflicts']}건 감지")
+
+        if result['new_risk_score'] > result['previous_risk_score']:
+            result['changes'].append(f"🔴 위험도 증가: {result['previous_risk_score']} → {result['new_risk_score']}")
+
+        result['status'] = 'completed'
+
+    except Exception as e:
+        result['status'] = 'error'
+        result['error'] = str(e)
+
+    return result
+
+def batch_revalidate_contracts(contract_ids: List[str], detector: 'ConflictDetector', all_contracts: List[Dict]) -> Dict:
+    """여러 계약서 일괄 재검증"""
+    results = {
+        'total': len(contract_ids),
+        'processed': 0,
+        'with_changes': 0,
+        'details': []
+    }
+
+    contract_map = {c.get('contract_id'): c for c in all_contracts}
+
+    for contract_id in contract_ids:
+        if contract_id not in contract_map:
+            continue
+
+        contract = contract_map[contract_id]
+        revalidation = revalidate_contract(contract, detector, all_contracts)
+
+        results['details'].append(revalidation)
+        results['processed'] += 1
+
+        if revalidation.get('changes'):
+            results['with_changes'] += 1
+
+    return results
+
+def analyze_law_contract_impact(law_revision: Dict, affected_contracts: List[Dict]) -> List[Dict]:
+    """법률-계약서 영향 분석"""
+    impacts = []
+
+    law_name = law_revision.get('law_name', '')
+    law_id = law_revision.get('law_id', '')
+    new_version = law_revision.get('new_version', 'unknown')
+
+    impact_descriptions = {
+        '민법': "민법 개정으로 계약 권리/의무 관계가 변경될 수 있습니다.",
+        '근로기준법': "근로기준법 개정으로 고용 관계 조항이 영향을 받을 수 있습니다.",
+        '저작권법': "저작권법 개정으로 IP 소유권 및 이용권이 영향을 받을 수 있습니다.",
+        '약관규제법': "약관규제법 개정으로 부당 조항에 대한 규제 기준이 변경될 수 있습니다.",
+        '부정경쟁법': "부정경쟁법 개정으로 영업비밀 보호 및 경업금지 조항이 영향을 받을 수 있습니다."
+    }
+
+    description = impact_descriptions.get(law_name, "법률 개정으로 계약 조항이 영향을 받을 수 있습니다.")
+
+    for contract in affected_contracts:
+        impact = {
+            'law_id': law_id,
+            'law_name': law_name,
+            'contract_id': contract.get('contract_id'),
+            'contract_name': contract.get('file_name'),
+            'impact_level': 'medium',  # 기본값
+            'description': description,
+            'recommendation': f"{law_name} v{new_version} 변경사항을 검토하고 계약 조항 수정 필요 여부를 판단하세요.",
+            'review_required': True
+        }
+
+        # 영향도 조정
+        if contract.get('exclusivity_clause') and '독점' in law_name.lower():
+            impact['impact_level'] = 'high'
+        elif contract.get('non_compete_clause') and '부정경쟁' in law_name.lower():
+            impact['impact_level'] = 'high'
+
+        impacts.append(impact)
+
+    return impacts

@@ -567,8 +567,41 @@ elif menu == "🔍 계약서 비교":
 elif menu == "⚠️  충돌 분석":
     st.header("⚠️  충돌 분석")
 
+    # 충돌 분석 버튼
+    col1, col2, col3 = st.columns([1, 1, 2])
+    with col1:
+        if st.button("🔍 충돌 분석 실행", use_container_width=True, key="run_conflict_analysis"):
+            with st.spinner("계약 충돌을 정밀 분석 중입니다..."):
+                try:
+                    from conflict_analysis import analyze_all_contract_pairs
+                    from algorithms import ConflictDetector
+
+                    contracts_list = list(st.session_state.contracts.values())
+                    if len(contracts_list) > 1:
+                        # 기본 분석 수행
+                        detector = ConflictDetector()
+                        analysis = analyze_all_contract_pairs(
+                            contracts_list,
+                            detector.detect_contract_conflicts
+                        )
+                        st.session_state.conflicts = analysis.get('all_conflicts', [])
+                        st.success("✅ 계약 충돌 정밀 분석 완료")
+                        st.rerun()
+                    else:
+                        st.warning("⚠️ 2개 이상의 계약서가 필요합니다.")
+                except Exception as e:
+                    st.error(f"❌ 분석 실패: {str(e)}")
+
+    with col2:
+        if st.button("🗑️ 분석 결과 초기화", use_container_width=True):
+            st.session_state.conflicts = []
+            st.success("✓ 초기화 완료")
+            st.rerun()
+
+    st.divider()
+
     if not st.session_state.conflicts:
-        st.info("📌 아직 충돌이 탐지되지 않았습니다.")
+        st.info("📌 아직 충돌이 탐지되지 않았습니다. 위의 '🔍 충돌 분석 실행' 버튼을 클릭하세요.")
     else:
         # 실제 충돌만 집계 (참고 정보 제외)
         real_conflicts = filter_real_conflicts(st.session_state.conflicts)
@@ -661,7 +694,7 @@ elif menu == "⚠️  충돌 분석":
 
 # 5. 거래 분석
 elif menu == "💼 거래 분석":
-    st.header("💼 거래 관계 분석 (GPT 기반)")
+    st.header("💼 거래 관계 분석")
 
     if not st.session_state.contracts:
         st.info("📌 등록된 계약서가 없습니다.")
@@ -680,9 +713,9 @@ elif menu == "💼 거래 분석":
 
         contract = st.session_state.contracts[selected_contract_id]
 
-        # GPT 기반 거래 분석 실행
-        if st.button("🔍 GPT 거래 분석 실행", use_container_width=True):
-            with st.spinner("GPT로 거래 정보를 분석 중입니다..."):
+        # 거래 분석 실행
+        if st.button("🔍 거래 분석 실행", use_container_width=True):
+            with st.spinner("거래 정보를 분석 중입니다..."):
                 # 계약서 텍스트 추출
                 from parser import extract_text
                 contract_text = extract_text(contract.get('file_path', ''))
@@ -697,7 +730,7 @@ elif menu == "💼 거래 분석":
             analysis = st.session_state.transaction_analysis
 
             if analysis.get('analysis_status') == 'completed':
-                st.success("✅ GPT 분석 완료")
+                st.success("✅ 계약서 심층 분석 완료")
 
                 st.divider()
 
@@ -835,7 +868,7 @@ elif menu == "💼 거래 분석":
                 st.info("⏳ 분석을 실행해주세요.")
 
         else:
-            st.info("⏳ 위의 '🔍 GPT 거래 분석 실행' 버튼을 클릭하여 거래 정보를 분석하세요.")
+            st.info("⏳ 위의 '🔍 거래 분석 실행' 버튼을 클릭하여 거래 정보를 분석하세요.")
 
 # 6. 시뮬레이션
 elif menu == "🎯 시뮬레이션":
@@ -1045,6 +1078,54 @@ elif menu == "📋 보고서":
 
         st.divider()
 
+        # 보고서 미리 생성
+        st.subheader("📋 보고서 생성")
+        if st.button("🔧 보고서 생성", use_container_width=True, key="gen_report"):
+            with st.spinner("보고서를 생성 중입니다..."):
+                try:
+                    from database import save_report
+                    import hashlib
+
+                    contract_ids = list(st.session_state.contracts.keys())
+                    report_id = hashlib.md5(",".join(contract_ids).encode()).hexdigest()
+
+                    # 거래 정보 조회
+                    transaction_data = getattr(st.session_state, 'transaction_analysis', None)
+                    if transaction_data and transaction_data.get('analysis_status') == 'completed':
+                        transaction_info = {
+                            'amounts': transaction_data.get('amounts'),
+                            'payment_conditions': transaction_data.get('payment_conditions', {}),
+                            'transaction_flows': transaction_data.get('transaction_flows', []),
+                            'rights': transaction_data.get('rights', []),
+                            'obligations': transaction_data.get('obligations', [])
+                        }
+                    else:
+                        transaction_info = None
+
+                    # PDF 생성
+                    pdf_buffer = generate_pdf_report(
+                        st.session_state.contracts,
+                        real_conflicts_report,
+                        report,
+                        legal_solutions=None,
+                        transaction_data=transaction_info
+                    )
+
+                    if pdf_buffer:
+                        # DB에 저장
+                        json_data = json.dumps(report, ensure_ascii=False, indent=2)
+                        save_report(report_id, contract_ids, 'pdf',
+                                  pdf_data=pdf_buffer.getvalue(),
+                                  json_data=json_data)
+                        st.success("✅ 보고서 생성 완료")
+                    else:
+                        st.error("❌ PDF 생성 실패")
+                except Exception as e:
+                    st.error(f"❌ 보고서 생성 실패: {str(e)}")
+                    logger.exception(f"보고서 생성 오류: {e}")
+
+        st.divider()
+
         # 다운로드 옵션
         st.subheader("📥 보고서 다운로드")
 
@@ -1064,7 +1145,7 @@ elif menu == "📋 보고서":
             <html>
             <head>
                 <meta charset="utf-8">
-                <title>ContractSync AI - 분석 보고서</title>
+                <title>ContractSync AI - 계약 분석 보고서</title>
                 <style>
                     body {{ font-family: 'Noto Sans KR', sans-serif; margin: 20px; }}
                     h1 {{ color: #333; }}
@@ -1073,7 +1154,7 @@ elif menu == "📋 보고서":
                 </style>
             </head>
             <body>
-                <h1>📋 ContractSync AI 분석 보고서</h1>
+                <h1>📋 ContractSync AI 계약 분석 보고서</h1>
                 <p>생성일: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}</p>
 
                 <div class="summary">
@@ -1106,35 +1187,28 @@ elif menu == "📋 보고서":
 
         with col3:
             try:
-                # 거래 정보 조회 (저장된 세션 상태에서)
-                transaction_data = getattr(st.session_state, 'transaction_analysis', None)
-                if transaction_data and transaction_data.get('analysis_status') == 'completed':
-                    transaction_info = {
-                        'amounts': transaction_data.get('amounts'),
-                        'payment_conditions': transaction_data.get('payment_conditions', {}),
-                        'transaction_flows': transaction_data.get('transaction_flows', []),
-                        'rights': transaction_data.get('rights', []),
-                        'obligations': transaction_data.get('obligations', [])
-                    }
-                else:
-                    transaction_info = None
+                from database import get_report
+                import hashlib
 
-                pdf_buffer = generate_pdf_report(
-                    st.session_state.contracts,
-                    real_conflicts_report,
-                    report,
-                    legal_solutions=None,
-                    transaction_data=transaction_info
-                )
-                st.download_button(
-                    label="📑 PDF 형식",
-                    data=pdf_buffer.getvalue(),
-                    file_name=f"report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
-                    mime="application/pdf",
-                    use_container_width=True
-                )
+                contract_ids = list(st.session_state.contracts.keys())
+                report_id = hashlib.md5(",".join(contract_ids).encode()).hexdigest()
+
+                # DB에서 저장된 PDF 조회
+                saved_report = get_report(contract_ids, 'pdf')
+
+                if saved_report and saved_report.get('pdf_data'):
+                    st.download_button(
+                        label="📑 PDF 형식",
+                        data=saved_report['pdf_data'],
+                        file_name=f"report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
+                        mime="application/pdf",
+                        use_container_width=True
+                    )
+                else:
+                    st.info("📌 보고서를 먼저 생성해주세요")
             except Exception as e:
-                st.error(f"PDF 생성 오류: {str(e)}")
+                st.error(f"❌ PDF 다운로드 오류: {str(e)}")
+                logger.exception(f"PDF 다운로드 오류: {e}")
 
     else:
         st.info("📌 분석 결과가 없습니다.")

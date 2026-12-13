@@ -65,6 +65,22 @@ def init_database():
         )
     """)
 
+    # 보고서 테이블 (캐싱)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS reports (
+            report_id TEXT PRIMARY KEY,
+            contract_ids TEXT,
+            report_type TEXT,
+            pdf_data BLOB,
+            html_data TEXT,
+            json_data TEXT,
+            status TEXT DEFAULT 'completed',
+            error_message TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            expires_at TIMESTAMP
+        )
+    """)
+
     # 법률 감시 테이블
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS law_monitor (
@@ -608,5 +624,52 @@ def mark_notification_as_read(notification_id: str) -> bool:
     except Exception as e:
         print(f"❌ 알림 업데이트 실패: {e}")
         return False
+    finally:
+        conn.close()
+
+def save_report(report_id: str, contract_ids: List[str], report_type: str, 
+                pdf_data: Optional[bytes] = None, html_data: Optional[str] = None, 
+                json_data: Optional[str] = None, error_message: Optional[str] = None) -> bool:
+    """보고서 저장 (PDF, HTML, JSON 캐싱)"""
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+    
+    try:
+        contract_ids_str = ",".join(contract_ids)
+        status = 'failed' if error_message else 'completed'
+        
+        cursor.execute("""
+            INSERT OR REPLACE INTO reports 
+            (report_id, contract_ids, report_type, pdf_data, html_data, json_data, status, error_message, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        """, (report_id, contract_ids_str, report_type, pdf_data, html_data, json_data, status, error_message))
+        
+        conn.commit()
+        return True
+    except Exception as e:
+        print(f"❌ 보고서 저장 실패: {e}")
+        return False
+    finally:
+        conn.close()
+
+def get_report(contract_ids: List[str], report_type: str = 'pdf') -> Optional[Dict]:
+    """저장된 보고서 조회"""
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+    
+    try:
+        contract_ids_str = ",".join(sorted(contract_ids))
+        cursor.execute("""
+            SELECT * FROM reports 
+            WHERE contract_ids = ? AND report_type = ? AND status = 'completed'
+            ORDER BY created_at DESC LIMIT 1
+        """, (contract_ids_str, report_type))
+        
+        row = cursor.fetchone()
+        return dict(row) if row else None
+    except Exception as e:
+        print(f"⚠️ 보고서 조회 실패: {e}")
+        return None
     finally:
         conn.close()

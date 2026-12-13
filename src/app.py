@@ -1144,133 +1144,218 @@ elif menu == "📋 보고서":
         st.divider()
 
         # 다운로드 옵션
-        st.subheader("📥 보고서 다운로드")
+        st.subheader("📥 보고서 다운로드 (한글 형식)")
 
         # 보고서 캐시 초기화
         if 'report_data' not in st.session_state:
             st.session_state.report_data = report
 
-        col1, col2, col3 = st.columns(3)
+        # HTML 보고서 생성 (한글)
+        def generate_html_report():
+            contracts_summary = ""
+            for cid, contract in st.session_state.contracts.items():
+                contracts_summary += f"""
+                <tr>
+                    <td>{contract.get('file_name', 'Unknown')}</td>
+                    <td>{contract.get('contract_type', 'N/A')}</td>
+                    <td>₩{contract.get('amount', 0):,}</td>
+                </tr>
+                """
+
+            conflicts_summary = ""
+            if real_conflicts_report:
+                for conflict in real_conflicts_report[:10]:
+                    conflicts_summary += f"""
+                    <tr>
+                        <td>{conflict.get('type', 'Unknown')}</td>
+                        <td>{conflict.get('severity', 'info')}</td>
+                        <td>{conflict.get('description', 'N/A')[:100]}</td>
+                    </tr>
+                    """
+            else:
+                conflicts_summary = "<tr><td colspan='3'>충돌 없음</td></tr>"
+
+            html = f"""<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ContractSync AI - 계약 분석 보고서</title>
+    <style>
+        * {{ margin: 0; padding: 0; box-sizing: border-box; }}
+        body {{
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f5f5f5;
+            padding: 20px;
+            line-height: 1.6;
+        }}
+        .container {{
+            max-width: 1000px;
+            margin: 0 auto;
+            background: white;
+            padding: 40px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }}
+        h1 {{
+            color: #2c3e50;
+            margin-bottom: 10px;
+            border-bottom: 3px solid #3498db;
+            padding-bottom: 10px;
+        }}
+        .header-info {{
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 14px;
+        }}
+        h2 {{
+            color: #34495e;
+            margin-top: 30px;
+            margin-bottom: 15px;
+            padding-left: 10px;
+            border-left: 4px solid #3498db;
+        }}
+        .summary-box {{
+            background: #ecf0f1;
+            padding: 20px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+        }}
+        .summary-item {{
+            display: inline-block;
+            margin-right: 30px;
+            margin-bottom: 10px;
+        }}
+        .summary-item strong {{
+            color: #2c3e50;
+        }}
+        .summary-item span {{
+            color: #3498db;
+            font-size: 18px;
+            font-weight: bold;
+        }}
+        table {{
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 20px;
+        }}
+        th {{
+            background: #3498db;
+            color: white;
+            padding: 12px;
+            text-align: left;
+            font-weight: bold;
+        }}
+        td {{
+            padding: 12px;
+            border-bottom: 1px solid #ddd;
+        }}
+        tr:hover {{
+            background: #f9f9f9;
+        }}
+        .footer {{
+            margin-top: 40px;
+            padding-top: 20px;
+            border-top: 1px solid #ddd;
+            color: #666;
+            font-size: 12px;
+        }}
+        .status {{
+            display: inline-block;
+            padding: 5px 10px;
+            border-radius: 3px;
+            font-size: 12px;
+            font-weight: bold;
+        }}
+        .status.error {{ background: #e74c3c; color: white; }}
+        .status.warning {{ background: #f39c12; color: white; }}
+        .status.info {{ background: #3498db; color: white; }}
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📋 ContractSync AI 계약 분석 보고서</h1>
+        <div class="header-info">
+            <p>📅 생성일: {datetime.now().strftime('%Y년 %m월 %d일 %H:%M:%S')}</p>
+        </div>
+
+        <h2>📊 요약</h2>
+        <div class="summary-box">
+            <div class="summary-item">
+                <strong>📄 등록된 계약서:</strong> <span>{len(st.session_state.contracts)}개</span>
+            </div>
+            <div class="summary-item">
+                <strong>⚠️ 탐지된 충돌:</strong> <span>{len(real_conflicts_report)}건</span>
+            </div>
+            <div class="summary-item">
+                <strong>🔴 오류:</strong> <span>{st.session_state.report_data['summary']['by_severity'].get('error', 0)}건</span>
+            </div>
+            <div class="summary-item">
+                <strong>🟠 경고:</strong> <span>{st.session_state.report_data['summary']['by_severity'].get('warning', 0)}건</span>
+            </div>
+        </div>
+
+        <h2>📑 계약서 목록</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>파일명</th>
+                    <th>계약 유형</th>
+                    <th>계약금액</th>
+                </tr>
+            </thead>
+            <tbody>
+                {contracts_summary}
+            </tbody>
+        </table>
+
+        <h2>⚠️ 탐지된 충돌</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>충돌 유형</th>
+                    <th>심각도</th>
+                    <th>설명</th>
+                </tr>
+            </thead>
+            <tbody>
+                {conflicts_summary}
+            </tbody>
+        </table>
+
+        <div class="footer">
+            <p>✅ 본 보고서는 ContractSync AI에서 자동으로 생성되었습니다.</p>
+            <p>📧 문의사항이 있으시면 관리자에게 연락주세요.</p>
+        </div>
+    </div>
+</body>
+</html>"""
+            return html
+
+        html_report = generate_html_report()
+
+        col1, col2 = st.columns(2)
 
         with col1:
+            st.download_button(
+                label="📄 한글 보고서 다운로드",
+                data=html_report,
+                file_name=f"report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.html",
+                mime="text/html; charset=utf-8",
+                use_container_width=True,
+                key="download_html"
+            )
+
+        with col2:
             json_data = json.dumps(st.session_state.report_data, ensure_ascii=False, indent=2)
             st.download_button(
-                label="📄 JSON 형식",
+                label="📊 JSON 데이터",
                 data=json_data,
                 file_name=f"report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
                 mime="application/json",
                 use_container_width=True,
                 key="download_json"
             )
-
-        with col2:
-            # HTML 보고서 생성
-            html_report = f"""
-            <html>
-            <head>
-                <meta charset="utf-8">
-                <title>ContractSync AI - 계약 분석 보고서</title>
-                <style>
-                    body {{ font-family: 'Noto Sans KR', sans-serif; margin: 20px; }}
-                    h1 {{ color: #333; }}
-                    .summary {{ background: #f5f5f5; padding: 15px; border-radius: 5px; }}
-                    .metric {{ display: inline-block; margin-right: 20px; }}
-                </style>
-            </head>
-            <body>
-                <h1>📋 ContractSync AI 계약 분석 보고서</h1>
-                <p>생성일: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}</p>
-
-                <div class="summary">
-                    <h2>요약</h2>
-                    <div class="metric">
-                        <strong>등록된 계약서:</strong> {len(st.session_state.contracts)}개
-                    </div>
-                    <div class="metric">
-                        <strong>탐지된 충돌:</strong> {len(st.session_state.conflicts)}건
-                    </div>
-                </div>
-
-                <h2>심각도별 충돌</h2>
-                <ul>
-                    <li>🔴 오류: {st.session_state.report_data['summary']['by_severity']['error']}건</li>
-                    <li>🟠 경고: {st.session_state.report_data['summary']['by_severity']['warning']}건</li>
-                    <li>🟡 정보: {st.session_state.report_data['summary']['by_severity']['info']}건</li>
-                </ul>
-            </body>
-            </html>
-            """
-
-            st.download_button(
-                label="🌐 HTML 형식",
-                data=html_report,
-                file_name=f"report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.html",
-                mime="text/html",
-                use_container_width=True,
-                key="download_html"
-            )
-
-        with col3:
-            # PDF 생성 버튼
-            if st.button("📑 PDF 생성", use_container_width=True, key="gen_pdf"):
-                with st.spinner("PDF를 생성하고 있습니다..."):
-                    try:
-                        # 거래 정보 조회
-                        transaction_data = getattr(st.session_state, 'transaction_analysis', None)
-                        if transaction_data and transaction_data.get('analysis_status') == 'completed':
-                            transaction_info = {
-                                'amounts': transaction_data.get('amounts'),
-                                'payment_conditions': transaction_data.get('payment_conditions', {}),
-                                'transaction_flows': transaction_data.get('transaction_flows', []),
-                                'rights': transaction_data.get('rights', []),
-                                'obligations': transaction_data.get('obligations', [])
-                            }
-                        else:
-                            transaction_info = None
-
-                        # PDF 생성
-                        try:
-                            pdf_buffer = generate_pdf_report(
-                                st.session_state.contracts,
-                                real_conflicts_report,
-                                report,
-                                legal_solutions=None,
-                                transaction_data=transaction_info
-                            )
-
-                            if pdf_buffer:
-                                st.session_state.pdf_cache = pdf_buffer.getvalue()
-                                st.session_state.pdf_generated_at = datetime.now()
-                                st.success("✅ PDF 생성 완료. 아래 '⬇️ PDF 다운로드' 버튼을 클릭하세요.")
-                            else:
-                                st.error("❌ PDF 생성 실패: 버퍼가 비어있습니다.")
-                        except ImportError as ie:
-                            st.error(f"❌ ReportLab 라이브러리 오류: {str(ie)}")
-                            st.info("💡 ReportLab을 설치하세요: `pip install reportlab`")
-                        except Exception as pdf_e:
-                            st.error(f"❌ PDF 생성 중 오류 발생: {str(pdf_e)}")
-                            logger.exception(f"PDF 생성 오류: {pdf_e}")
-
-                    except Exception as e:
-                        st.error(f"❌ 보고서 준비 오류: {str(e)}")
-                        logger.exception(f"보고서 준비 오류: {e}")
-
-            # PDF 다운로드 버튼
-            if hasattr(st.session_state, 'pdf_cache') and st.session_state.pdf_cache:
-                try:
-                    st.download_button(
-                        label="⬇️ PDF 다운로드",
-                        data=st.session_state.pdf_cache,
-                        file_name=f"report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
-                        mime="application/pdf",
-                        use_container_width=True,
-                        key="download_pdf"
-                    )
-                except Exception as download_e:
-                    st.error(f"❌ PDF 다운로드 오류: {str(download_e)}")
-                    st.warning("💡 **해결 방법:**\n- 🌐 인터넷 연결 확인\n- 🔄 페이지 새로고침\n- 📑 PDF 생성 버튼을 다시 클릭")
-            else:
-                st.info("📌 먼저 '📑 PDF 생성' 버튼을 클릭하여 PDF를 생성해주세요.")
 
     else:
         st.info("📌 분석 결과가 없습니다.")

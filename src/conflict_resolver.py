@@ -1,10 +1,22 @@
-"""충돌 해결책 자동 생성 엔진"""
+"""OpenAI 기반 충돌 해결책 자동 생성 엔진"""
+import json
+import logging
 from typing import Dict, List, Optional
 from datetime import datetime
-from conflict_types import normalize_conflict_type
-import json
+try:
+    from conflict_types import normalize_conflict_type
+    from openai_client import get_openai_client
+    from aws_integration import AWSKnowledgeBase
+except ImportError:
+    from src.conflict_types import normalize_conflict_type
+    from src.openai_client import get_openai_client
+    from src.aws_integration import AWSKnowledgeBase
 
-def generate_conflict_resolution(conflict: Dict, contracts: Dict) -> Dict:
+logger = logging.getLogger(__name__)
+
+
+def generate_conflict_resolution(conflict: Dict, contracts: Dict,
+                                use_gpt: bool = True) -> Dict:
     """충돌별 구체적인 해결책 자동 생성
 
     Args:
@@ -24,6 +36,7 @@ def generate_conflict_resolution(conflict: Dict, contracts: Dict) -> Dict:
             'estimated_risk_after': float
         }
     """
+    """충돌별 구체적인 해결책 자동 생성 (GPT 활용)"""
     # conflict_type 정규화
     raw_type = conflict.get('type') or conflict.get('conflict_type', '')
     conflict_type_key, conflict_type = normalize_conflict_type(raw_type)
@@ -37,6 +50,18 @@ def generate_conflict_resolution(conflict: Dict, contracts: Dict) -> Dict:
     }
     priority = priority_map.get(severity, 'medium')
 
+    # GPT 활용 해결책 생성 (선택적)
+    if use_gpt:
+        try:
+            gpt_methods = _generate_gpt_resolution_methods(
+                conflict_type, conflict, contracts
+            )
+        except Exception as e:
+            logger.warning(f"GPT 해결책 생성 실패: {e}. 기본 방법 사용.")
+            gpt_methods = None
+    else:
+        gpt_methods = None
+
     # 기본 구조
     resolution = {
         'conflict_id': conflict.get('conflict_id'),
@@ -46,7 +71,7 @@ def generate_conflict_resolution(conflict: Dict, contracts: Dict) -> Dict:
         'root_cause': _get_root_cause(conflict_type, conflict),
         'legal_risk': _get_legal_risk(conflict_type, conflict),
         'business_risk': _get_business_risk(conflict_type, conflict),
-        'resolution_methods': _get_resolution_methods(conflict_type, conflict),
+        'resolution_methods': gpt_methods or _get_resolution_methods(conflict_type, conflict),
         'priority': priority,
         'estimated_risk_after': _calculate_risk_reduction(severity)
     }
@@ -498,3 +523,169 @@ def _get_remaining_risks(conflict_type: str) -> List[str]:
     }
 
     return risks.get(conflict_type, ['추가 협의 필요 가능성'])
+
+
+def _generate_gpt_resolution_methods(conflict_type: str, conflict: Dict,
+                                    contracts: Dict) -> Optional[List[str]]:
+    """GPT를 활용한 해결책 생성"""
+    try:
+        gpt_client = get_openai_client()
+
+        # 계약서 정보 수집
+        contract_a_id = conflict.get('contract_a_id')
+        contract_b_id = conflict.get('contract_b_id')
+        contract_a = contracts.get(contract_a_id, {})
+        contract_b = contracts.get(contract_b_id, {})
+
+        prompt = f"""다음 계약 충돌에 대해 구체적이고 실행 가능한 해결책 5-7개를 제시해주세요.
+
+충돌 유형: {conflict_type}
+충돌 심각도: {conflict.get('severity', 'unknown')}
+충돌 설명: {conflict.get('description', '')}
+
+계약서 A ({contract_a_id}):
+- 당사자: {contract_a.get('party_name', 'Unknown')}
+- 계약 목적: {contract_a.get('contract_purpose', '')}
+
+계약서 B ({contract_b_id}):
+- 당사자: {contract_b.get('party_name', 'Unknown')}
+- 계약 목적: {contract_b.get('contract_purpose', '')}
+
+다음 형식으로 JSON 배열로 응답하세요:
+{{
+  "solutions": [
+    "첫 번째 해결책",
+    "두 번째 해결책",
+    ...
+  ]
+}}
+
+각 해결책은:
+1. 구체적이고 실행 가능해야 함
+2. 법률적 근거가 있어야 함
+3. 양쪽 당사자가 수용 가능해야 함"""
+
+        response = gpt_client.invoke_with_json_response(
+            prompt=prompt,
+            temperature=0.3,
+            max_tokens=1500
+        )
+
+        if not response['success']:
+            logger.warning(f"GPT 해결책 생성 실패: {response['error']}")
+            return None
+
+        # JSON 파싱
+        try:
+            data = json.loads(response['content'])
+            solutions = data.get('solutions', [])
+            return solutions if solutions else None
+        except json.JSONDecodeError:
+            logger.error(f"GPT 응답 JSON 파싱 실패: {response['content'][:200]}")
+            return None
+
+    except Exception as e:
+        logger.error(f"GPT 해결책 생성 중 오류: {e}")
+        return None
+
+
+def generate_legal_resolution_with_gpt(conflict: Dict, contracts: Dict) -> Dict:
+    """GPT와 AWS KB를 활용한 법적 해결책 생성 (다중 계약서 지원)"""
+    try:
+        gpt_client = get_openai_client()
+        kb_client = AWSKnowledgeBase()
+
+        conflict_type = conflict.get('type', '')
+        contract_ids = conflict.get('contract_ids', [])  # 최대 3개
+
+        # 계약서 정보 수집
+        contract_data = {}
+        for contract_id in contract_ids[:3]:  # 최대 3개
+            if contract_id in contracts:
+                contract_data[contract_id] = contracts[contract_id]
+
+        # AWS KB에서 관련 법률 검색
+        try:
+            kb_results = kb_client.retrieve_documents(query=conflict_type, limit=5)
+        except:
+            kb_results = []
+
+        related_laws = [
+            {
+                'law_name': r.get('source', 'Unknown Law'),
+                'content': r.get('content', '')[:500],
+                'score': r.get('score', 0)
+            }
+            for r in kb_results
+        ]
+
+        # 법률 정보
+        law_details = []
+        for law in related_laws[:2]:
+            law_details.append({
+                'name': law['law_name'],
+                'content_snippet': law['content'],
+                'score': law['score']
+            })
+
+        # GPT로 종합 해결책 생성
+        contracts_summary = ""
+        for contract_id, contract_info in contract_data.items():
+            contracts_summary += f"\n- {contract_id}: {contract_info.get('contract_purpose', '')}"
+
+        prompt = f"""다음은 {len(contract_data)}개 계약서 간의 법적 충돌 분석입니다.
+
+충돌 유형: {conflict_type}
+충돌 계약서: {contracts_summary}
+
+관련 법규:
+{json.dumps(law_details, indent=2, ensure_ascii=False)}
+
+다음 형식의 JSON으로 종합 해결책을 제시하세요:
+{{
+  "conflict_summary": "충돌의 핵심 내용",
+  "legal_basis": ["관련 법률 조항 및 근거 1", "근거 2", ...],
+  "negotiation_steps": ["첫 번째 협의 단계", "두 번째 단계", ...],
+  "contract_amendment_examples": [
+    {{
+      "clause_before": "기존 조항 예시",
+      "clause_after": "수정 권장 조항",
+      "reason": "수정 이유"
+    }}
+  ],
+  "risk_assessment": {{
+    "legal_risks": ["법적 위험 1", ...],
+    "business_risks": ["사업 위험 1", ...],
+    "mitigation_strategies": ["위험 완화 방안 1", ...]
+  }},
+  "recommendation": "최종 권고안",
+  "legal_review_required": true,
+  "estimated_resolution_time": "예상 소요 기간"
+}}"""
+
+        response = gpt_client.invoke_with_json_response(
+            prompt=prompt,
+            temperature=0.3,
+            max_tokens=3000
+        )
+
+        if not response['success']:
+            logger.error(f"GPT 법적 해결책 생성 실패: {response['error']}")
+            return {}
+
+        # JSON 파싱
+        try:
+            solution = json.loads(response['content'])
+            solution['conflict_id'] = conflict.get('conflict_id')
+            solution['type'] = conflict_type
+            solution['related_laws'] = law_details
+            solution['analysis_confidence'] = 0.85
+            solution['legal_review_needed'] = True
+            return solution
+        except json.JSONDecodeError:
+            logger.error(f"해결책 JSON 파싱 실패: {response['content'][:200]}")
+            return {}
+
+    except Exception as e:
+        logger.error(f"법적 해결책 생성 중 오류: {e}")
+        return {}

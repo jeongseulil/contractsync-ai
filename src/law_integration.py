@@ -5,8 +5,12 @@
 import logging
 from datetime import datetime
 from typing import Dict, List, Optional
-from law_api import get_law_api
-from aws_integration import get_knowledge_base
+try:
+    from law_api import get_law_api
+    from aws_integration import get_knowledge_base
+except ImportError:
+    from src.law_api import get_law_api
+    from src.aws_integration import get_knowledge_base
 
 logger = logging.getLogger(__name__)
 

@@ -21,7 +21,7 @@ from law_monitor import LawMonitor
 from law_integration import get_law_integration
 from aws_integration import get_kb_cached
 from pdf_reporter import generate_pdf_report
-from conflict_resolver import generate_conflict_resolution
+from conflict_resolver import generate_conflict_resolution, generate_legal_resolution_with_gpt
 from conflict_types import normalize_conflict_type, filter_real_conflicts
 from conflict_analysis import RealConflictAnalyzer, analyze_all_contract_pairs
 
@@ -37,31 +37,14 @@ st.set_page_config(
 st.markdown("""
     <style>
     @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap');
-    @import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400,0,0');
 
-    * { font-family: 'Noto Sans KR', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Helvetica Neue', sans-serif; }
-
-    /* Material Symbols 아이콘 폰트 명시 */
-    .material-symbols-rounded, svg use, button svg {
-        font-family: 'Material Symbols Rounded' !important;
-        font-weight: normal !important;
-        font-style: normal !important;
-        font-size: 24px !important;
-        display: inline-block !important;
-        line-height: 1 !important;
-        text-transform: none !important;
-        letter-spacing: normal !important;
-        word-wrap: normal !important;
-        white-space: nowrap !important;
-        direction: ltr !important;
-        -webkit-font-smoothing: antialiased !important;
-        text-rendering: optimizeLegibility !important;
-        -moz-osx-font-smoothing: grayscale !important;
+    body, div, p, span, label, h1, h2, h3, h4, h5, h6, button, input, select, textarea {
+        font-family: 'Noto Sans KR', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Helvetica Neue', sans-serif !important;
     }
 
-    /* Streamlit 본문 텍스트 */
-    p, span, label, div:not(.material-symbols-rounded) {
-        font-family: 'Noto Sans KR', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Helvetica Neue', sans-serif !important;
+    /* Streamlit 아이콘 보존 - 폰트 패밀리 초기화 */
+    button svg text, svg text, [class*="icon"], [data-testid*="icon"] {
+        font-family: inherit !important;
     }
 
     /* Expander 아이콘 겹침 해결 */
@@ -93,19 +76,44 @@ st.markdown("""
         display: flex !important;
         align-items: center !important;
         gap: 0.5rem !important;
+        letter-spacing: 0.05em !important;
     }
 
-    .stButton svg {
-        flex-shrink: 0 !important;
+    .stButton button span {
+        font-family: 'Noto Sans KR', sans-serif !important;
     }
 
-    /* 파일 업로드 버튼 */
+    .stButton svg, .stButton svg * {
+        font-family: inherit !important;
+    }
+
+    /* 파일 업로드 버튼 - upload 텍스트 중복 제거 */
     .stFileUploader {
         padding: 0.5rem !important;
     }
 
+    .stFileUploader > div {
+        display: flex !important;
+        align-items: center !important;
+    }
+
     .stFileUploader > div > div {
         min-height: 2.5rem !important;
+        display: flex !important;
+        align-items: center !important;
+        gap: 0.75rem !important;
+    }
+
+    /* 파일 업로드 아이콘 명확히 */
+    .stFileUploader svg {
+        flex-shrink: 0 !important;
+        min-width: 1.5rem !important;
+    }
+
+    .stFileUploader button {
+        display: flex !important;
+        align-items: center !important;
+        gap: 0.5rem !important;
     }
 
     /* 메트릭 텍스트 겹침 해결 */
@@ -129,6 +137,17 @@ st.markdown("""
         display: flex !important;
         align-items: center !important;
         gap: 0.5rem !important;
+    }
+
+    /* 중복 텍스트 노드 숨기기 (upload, arrow_down, arrow_right) */
+    .stFileUploader button::before {
+        content: none !important;
+    }
+
+    /* 버튼 텍스트 노드 명확화 */
+    button span span {
+        font-family: 'Noto Sans KR', sans-serif !important;
+        letter-spacing: normal !important;
     }
 
     /* 셀렉트박스 겹침 해결 */
@@ -504,11 +523,11 @@ elif menu == "🔍 계약서 비교":
             else:
                 st.info(f"ℹ️ 분석 완료: 실질적 충돌 없음 (정보성 충돌 {info_conflict_count}개 제외)")
 
-            if conflicts:
+            if real_conflicts:
                 st.subheader("⚠️ 탐지된 충돌")
                 law_api = get_law_api()
 
-                for c in conflicts:
+                for c in real_conflicts:
                     severity_map = {"error": "🔴", "warning": "🟠", "info": "🟡"}
                     severity_icon = severity_map.get(c.get('severity'), "⚪")
                     with st.expander(f"{severity_icon} {c.get('type')}"):
@@ -534,11 +553,11 @@ elif menu == "🔍 계약서 비교":
 
                 col1, col2 = st.columns(2)
                 with col1:
-                    fig_severity = create_conflict_severity_chart(conflicts)
+                    fig_severity = create_conflict_severity_chart(real_conflicts)
                     st.plotly_chart(fig_severity, use_container_width=True, key="compare_conflict_severity")
 
                 with col2:
-                    fig_type = create_conflict_type_chart(conflicts)
+                    fig_type = create_conflict_type_chart(real_conflicts)
                     st.plotly_chart(fig_type, use_container_width=True, key="compare_conflict_type")
 
             else:
@@ -701,7 +720,10 @@ elif menu == "💼 거래 분석":
 
             if rights_data:
                 import pandas as pd
-                st.dataframe(pd.DataFrame(rights_data), use_container_width=True)
+                if rights_data:
+                    st.table(pd.DataFrame(rights_data))
+                else:
+                    st.info("권리 정보가 없습니다.")
             else:
                 st.info("명시된 권리가 없습니다.")
         else:
@@ -723,7 +745,10 @@ elif menu == "💼 거래 분석":
 
             if obligations_data:
                 import pandas as pd
-                st.dataframe(pd.DataFrame(obligations_data), use_container_width=True)
+                if obligations_data:
+                    st.table(pd.DataFrame(obligations_data))
+                else:
+                    st.info("의무 정보가 없습니다.")
             else:
                 st.info("명시된 의무가 없습니다.")
         else:
@@ -762,7 +787,8 @@ elif menu == "💼 거래 분석":
         st.write("**위험도 평가**")
 
         # 해당 계약서와 관련된 충돌 찾기
-        related_conflicts = [c for c in conflicts_list
+        conflicts_data = st.session_state.conflicts if 'conflicts' in st.session_state else []
+        related_conflicts = [c for c in conflicts_data
                             if c.get('contract_a_id') == selected_contract_id or
                                c.get('contract_b_id') == selected_contract_id]
 

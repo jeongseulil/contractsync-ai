@@ -603,7 +603,7 @@ elif menu == "⚠️  충돌 분석":
                         detector = ConflictDetector()
                         analysis = analyze_all_contract_pairs(
                             contracts_list,
-                            detector.detect_contract_conflicts
+                            detector.detect_all_conflicts
                         )
                         st.session_state.conflicts = analysis.get('all_conflicts', [])
                         st.success("✅ 계약 충돌 정밀 분석 완료")

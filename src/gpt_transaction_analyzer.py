@@ -152,28 +152,62 @@ class GPTTransactionAnalyzer:
             for c in key_clauses
         ])
 
-        system_prompt = """당신은 계약서 분석 전문가입니다.
-주어진 계약서 조항을 분석하여 다음 정보를 JSON 형식으로 추출하세요:
+        system_prompt = """당신은 한국 계약법 전문가입니다. 계약서 조항을 분석하여 거래 관계, 당사자, 금액, 권리와 의무를 정확히 추출하세요.
 
-1. parties: 계약 당사자 목록 (name, role, source_clause)
-2. transaction_flows: 거래 흐름 (payer, payee, product_or_service, source_clause)
-3. amounts: 금액 정보 (total_amount, down_payment, interim_payment, final_payment, description, source_clause)
-4. payment_conditions: 지급 조건 (terms, timing, source_clause)
-5. rights: 권리 목록 (right_holder, counterparty, content, source_clause, contract_text)
-6. obligations: 의무 목록 (obligor, counterparty, content, source_clause, contract_text)
+반드시 다음 형식의 JSON을 반환하세요:
+{
+  "parties": [
+    {"name": "회사명", "role": "갑/을/발주자/공급자/구매자/판매자", "source_clause": "제X조"}
+  ],
+  "transaction_flows": [
+    {
+      "payer": "지급자명",
+      "payee": "수급자명",
+      "product_or_service": "제공 대상 (예: 소프트웨어 라이센스)",
+      "supply_direction": "A가 B에게 X를 제공",
+      "source_clause": "제X조"
+    }
+  ],
+  "amounts": {
+    "total_amount": 50000000,
+    "down_payment": 20000000,
+    "interim_payment": null,
+    "final_payment": 30000000,
+    "currency": "KRW",
+    "description": "계약금액 50,000,000원",
+    "source_clause": "제X조"
+  },
+  "payment_conditions": {
+    "terms": "계약체결 시 계약금, 완료 시 잔금",
+    "timing": "계약체결 시 20%, 완료 후 80%",
+    "source_clause": "제X조"
+  },
+  "rights": [
+    {"right_holder": "당사자명", "counterparty": "상대방명", "content": "권리 내용", "source_clause": "제X조"}
+  ],
+  "obligations": [
+    {"obligor": "의무자명", "counterparty": "상대방명", "content": "의무 내용", "source_clause": "제X조"}
+  ]
+}
 
-주의사항:
-- 금액이 한글로 작성된 경우 숫자로 변환하세요.
-- 금액이 명시되지 않으면 "계약금액 미명시"로 표시하세요.
-- 모든 정보에 근거 조항을 포함하세요.
-- 추출한 텍스트가 실제 계약서에 존재하는지 검증하세요.
-- 추출 실패한 항목은 명시적으로 null 또는 빈 배열로 표시하세요."""
+규칙:
+- 계약서에 없는 정보는 추출하지 마세요
+- 금액은 숫자로 변환하세요 (예: "5천만원" → 50000000)
+- 거래 당사자와 지급자, 수급자를 명확히 구분하세요
+- 모든 추출 정보에 조항 근거를 포함하세요
+- 정보가 없으면 null 또는 빈 배열을 사용하세요"""
 
-        user_prompt = f"""다음 계약서 조항을 분석하여 거래 정보를 추출하세요:
+        user_prompt = f"""이 계약서 조항에서 거래 정보를 추출하세요:
 
 {clause_text}
 
-JSON 형식으로 반환하세요."""
+다음을 반드시 확인하세요:
+1. 누가 누구에게 무엇을 제공하는가?
+2. 계약금액과 지급 조건은?
+3. 각 당사자의 권리와 의무는?
+4. 모든 정보가 조항 원문에 근거하는가?
+
+위의 JSON 형식으로 답변하세요."""
 
         try:
             # OpenAIClient의 invoke_with_json_response 메서드 사용

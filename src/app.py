@@ -661,12 +661,15 @@ elif menu == "⚠️  충돌 분석":
 
 # 5. 거래 분석
 elif menu == "💼 거래 분석":
-    st.header("💼 거래 관계 분석")
+    st.header("💼 거래 관계 분석 (GPT 기반)")
 
     if not st.session_state.contracts:
         st.info("📌 등록된 계약서가 없습니다.")
     else:
-        from algorithms import ContractTransactionAnalyzer
+        try:
+            from gpt_transaction_analyzer import GPTTransactionAnalyzer
+        except ImportError:
+            from src.gpt_transaction_analyzer import GPTTransactionAnalyzer
 
         st.subheader("📊 계약서 선택")
         selected_contract_id = st.selectbox(
@@ -676,173 +679,163 @@ elif menu == "💼 거래 분석":
         )
 
         contract = st.session_state.contracts[selected_contract_id]
-        analyzer = ContractTransactionAnalyzer()
-        analysis = analyzer.analyze_transaction(contract)
 
-        st.divider()
+        # GPT 기반 거래 분석 실행
+        if st.button("🔍 GPT 거래 분석 실행", use_container_width=True):
+            with st.spinner("GPT로 거래 정보를 분석 중입니다..."):
+                # 계약서 텍스트 추출
+                from parser import extract_text
+                contract_text = extract_text(contract.get('file_path', ''))
 
-        # 거래 정보 표시
-        st.subheader("📋 거래 정보")
+                analyzer = GPTTransactionAnalyzer()
+                analysis = analyzer.analyze_transaction(contract_text, selected_contract_id)
 
-        col1, col2 = st.columns(2)
-        with col1:
-            st.write("**당사자 정보**")
-            parties = analysis.get('parties', {})
-            st.caption(f"계약자: {parties.get('primary_party', 'N/A')}")
-            st.caption(f"역할: {parties.get('primary_role', 'N/A')}")
-            st.caption(f"계약유형: {parties.get('contract_type', 'N/A')}")
+                st.session_state.transaction_analysis = analysis
 
-        with col2:
-            st.write("**금액 정보**")
-            amount_info = analysis.get('amount', {})
-            st.caption(f"금액: ₩{amount_info.get('amount', 0):,}")
-            st.caption(f"통화: {amount_info.get('currency', 'KRW')}")
+        # 분석 결과 표시
+        if hasattr(st.session_state, 'transaction_analysis'):
+            analysis = st.session_state.transaction_analysis
 
-        st.divider()
+            if analysis.get('analysis_status') == 'completed':
+                st.success("✅ GPT 분석 완료")
 
-        # 거래 흐름 표시
-        st.write("**거래 흐름**")
-        payment_dir = analysis.get('payment_direction', {})
-        st.caption(f"지급자: {payment_dir.get('payer', 'N/A')} → 수급자: {payment_dir.get('recipient', 'N/A')}")
+                st.divider()
 
-        st.divider()
-
-        # 권리 및 의무 (표 형식)
-        st.write("**권리 목록**")
-        rights = analysis.get('rights', {})
-        if isinstance(rights, dict) and rights.get('confirmed'):
-            rights_data = []
-            if rights.get('list'):
-                for right in rights['list']:
-                    rights_data.append({'권리자': contract.get('party_name', 'N/A'), '권리 내용': right, '근거 조항': '분석 중'})
-            if rights.get('ip_rights') and rights['ip_rights'] != 'N/A':
-                rights_data.append({'권리자': contract.get('party_name', 'N/A'), '권리 내용': f"IP 소유권: {rights['ip_rights']}", '근거 조항': '분석 중'})
-
-            if rights_data:
-                import pandas as pd
-                if rights_data:
-                    st.table(pd.DataFrame(rights_data))
+                # 1. 계약 당사자 정보
+                st.subheader("📋 계약 당사자 정보")
+                parties = analysis.get('parties', [])
+                if parties:
+                    party_data = []
+                    for p in parties:
+                        party_data.append({
+                            '당사자명': p.get('name', 'N/A'),
+                            '역할': p.get('role', 'N/A'),
+                            '근거조항': p.get('source_clause', 'N/A')
+                        })
+                    if party_data:
+                        import pandas as pd
+                        st.table(pd.DataFrame(party_data))
                 else:
-                    st.info("권리 정보가 없습니다.")
-            else:
-                st.info("명시된 권리가 없습니다.")
-        else:
-            st.warning("⚠️ 권리 정보: 계약서에 명시되지 않음 또는 추출 실패")
+                    st.info("당사자 정보를 추출하지 못했습니다.")
 
-        st.divider()
+                st.divider()
 
-        st.write("**의무 목록**")
-        obligations = analysis.get('obligations', {})
-        if isinstance(obligations, dict) and obligations.get('confirmed'):
-            obligations_data = []
-            if obligations.get('list'):
-                for obligation in obligations['list']:
-                    obligations_data.append({'의무자': contract.get('party_name', 'N/A'), '의무 내용': obligation, '근거 조항': '분석 중'})
-            if obligations.get('confidentiality'):
-                obligations_data.append({'의무자': contract.get('party_name', 'N/A'), '의무 내용': '비밀유지 의무', '근거 조항': '분석 중'})
-            if obligations.get('non_compete'):
-                obligations_data.append({'의무자': contract.get('party_name', 'N/A'), '의무 내용': '경업금지 의무', '근거 조항': '분석 중'})
+                # 2. 금액 정보
+                st.subheader("💰 금액 정보")
+                amounts = analysis.get('amounts')
+                if amounts:
+                    col1, col2, col3 = st.columns(3)
+                    with col1:
+                        total = amounts.get('total_amount')
+                        if total:
+                            st.metric("총계약금액", f"₩{total:,.0f}")
+                        else:
+                            st.metric("총계약금액", amounts.get('description', '계약금액 미명시'))
 
-            if obligations_data:
-                import pandas as pd
-                if obligations_data:
-                    st.table(pd.DataFrame(obligations_data))
+                    with col2:
+                        down = amounts.get('down_payment')
+                        if down:
+                            st.metric("계약금", f"₩{down:,.0f}")
+                        else:
+                            st.caption("계약금: 미명시")
+
+                    with col3:
+                        final = amounts.get('final_payment')
+                        if final:
+                            st.metric("잔금", f"₩{final:,.0f}")
+                        else:
+                            st.caption("잔금: 미명시")
+
+                    if amounts.get('source_clause'):
+                        st.caption(f"**근거조항**: {amounts.get('source_clause')}")
                 else:
-                    st.info("의무 정보가 없습니다.")
-            else:
-                st.info("명시된 의무가 없습니다.")
+                    st.info("금액 정보를 추출하지 못했습니다.")
+
+                st.divider()
+
+                # 3. 거래 흐름
+                st.subheader("🔄 거래 흐름 분석")
+                flows = analysis.get('transaction_flows', [])
+                if flows:
+                    for idx, flow in enumerate(flows, 1):
+                        with st.expander(f"거래 흐름 {idx}"):
+                            col1, col2 = st.columns(2)
+                            with col1:
+                                st.write("**금전 흐름**")
+                                st.caption(f"{flow.get('payer', 'N/A')} → {flow.get('payee', 'N/A')}")
+                            with col2:
+                                st.write("**공급 흐름**")
+                                st.caption(f"{flow.get('supply_direction', 'N/A')}")
+
+                            st.write("**공급 대상**")
+                            st.caption(flow.get('product_or_service', 'N/A'))
+
+                            if flow.get('source_clause'):
+                                st.caption(f"**근거조항**: {flow.get('source_clause')}")
+                else:
+                    st.info("거래 흐름 정보를 추출하지 못했습니다.")
+
+                st.divider()
+
+                # 4. 지급 조건
+                st.subheader("📅 지급 조건 및 시기")
+                payment_conditions = analysis.get('payment_conditions', {})
+                if payment_conditions:
+                    for key, value in payment_conditions.items():
+                        st.caption(f"**{key}**: {value}")
+                else:
+                    st.info("지급 조건을 추출하지 못했습니다.")
+
+                st.divider()
+
+                # 5. 권리 목록
+                st.subheader("✅ 권리 목록")
+                rights = analysis.get('rights', [])
+                if rights:
+                    rights_data = []
+                    for r in rights:
+                        rights_data.append({
+                            '권리자': r.get('right_holder', 'N/A'),
+                            '상대방': r.get('counterparty', 'N/A'),
+                            '권리내용': r.get('content', 'N/A'),
+                            '근거조항': r.get('source_clause', 'N/A')
+                        })
+                    if rights_data:
+                        st.table(pd.DataFrame(rights_data))
+                    else:
+                        st.info("권리 정보가 없습니다.")
+                else:
+                    st.info("권리 정보를 추출하지 못했습니다.")
+
+                st.divider()
+
+                # 6. 의무 목록
+                st.subheader("⚠️ 의무 목록")
+                obligations = analysis.get('obligations', [])
+                if obligations:
+                    obligations_data = []
+                    for o in obligations:
+                        obligations_data.append({
+                            '의무자': o.get('obligor', 'N/A'),
+                            '상대방': o.get('counterparty', 'N/A'),
+                            '의무내용': o.get('content', 'N/A'),
+                            '근거조항': o.get('source_clause', 'N/A')
+                        })
+                    if obligations_data:
+                        st.table(pd.DataFrame(obligations_data))
+                    else:
+                        st.info("의무 정보가 없습니다.")
+                else:
+                    st.info("의무 정보를 추출하지 못했습니다.")
+
+            elif analysis.get('analysis_status') == 'failed':
+                st.error(f"❌ 분석 실패: {analysis.get('error', '알 수 없는 오류')}")
+
+            elif analysis.get('analysis_status') == 'pending':
+                st.info("⏳ 분석을 실행해주세요.")
+
         else:
-            st.warning("⚠️ 의무 정보: 계약서에 명시되지 않음 또는 추출 실패")
-
-        st.divider()
-
-        # 계약 기간
-        st.write("**계약 기간**")
-        dates = analysis.get('dates', {})
-        st.caption(f"시작: {dates.get('start_date', 'N/A')} ~ 종료: {dates.get('end_date', 'N/A')}")
-
-        st.divider()
-
-        # ===== 상세 분석 =====
-        st.subheader("📊 상세 분석")
-
-        # 계약 조항 분석
-        st.write("**계약 조항**")
-        clauses = extract_contract_clauses(contract)
-
-        col1, col2 = st.columns(2)
-        with col1:
-            st.write("**기본 정보**")
-            for key, value in clauses.get('기본_정보', {}).items():
-                st.caption(f"• {key}: {value}")
-
-        with col2:
-            st.write("**기간 정보**")
-            for key, value in clauses.get('기간', {}).items():
-                st.caption(f"• {key}: {value}")
-
-        st.divider()
-
-        # 위험도 계산
-        st.write("**위험도 평가**")
-
-        # 해당 계약서와 관련된 충돌 찾기
-        conflicts_data = st.session_state.conflicts if 'conflicts' in st.session_state else []
-        related_conflicts = [c for c in conflicts_data
-                            if c.get('contract_a_id') == selected_contract_id or
-                               c.get('contract_b_id') == selected_contract_id]
-
-        risk_analysis = calculate_risk_score(contract, len(related_conflicts))
-
-        col1, col2 = st.columns([1, 2])
-        with col1:
-            st.metric("위험도", f"{risk_analysis['score']}")
-            st.write(risk_analysis['level'])
-
-        with col2:
-            st.write("**위험 요소**")
-            for factor in risk_analysis['factors']:
-                st.caption(f"• {factor}")
-
-        st.divider()
-
-        # 충돌 정보
-        if related_conflicts:
-            st.write("**발견된 충돌**")
-            for conflict in related_conflicts:
-                severity_map = {"error": "🔴", "warning": "🟠", "info": "🟡"}
-                severity_icon = severity_map.get(conflict.get('severity'), "⚪")
-
-                with st.expander(f"{severity_icon} {conflict.get('conflict_type')}"):
-                    st.write(conflict.get('description', 'N/A'))
-
-                    # 관련 법률 검색
-                    if hasattr(st.session_state, 'law_api') or True:
-                        st.write("**관련 법률**")
-                        try:
-                            law_api = get_law_api()
-                            related_laws = law_api.get_conflict_related_laws(conflict.get('conflict_type', ''))
-
-                            if related_laws:
-                                for law in related_laws[:2]:
-                                    st.caption(f"📋 {law.get('title', 'Unknown')}")
-                                    st.caption(f"출처: {law.get('source', 'Unknown')} | 시행일: {law.get('prom_date', 'N/A')}")
-                            else:
-                                st.caption("관련 법률 없음")
-                        except:
-                            st.caption("법률 정보 조회 불가")
-
-        else:
-            st.info("✓ 발견된 충돌이 없습니다.")
-
-        st.divider()
-
-        # 개선 제안
-        st.write("**계약 개선 제안**")
-        suggestions = suggest_contract_improvements(contract, related_conflicts)
-
-        for suggestion in suggestions:
-            st.info(suggestion)
+            st.info("⏳ 위의 '🔍 GPT 거래 분석 실행' 버튼을 클릭하여 거래 정보를 분석하세요.")
 
 # 6. 시뮬레이션
 elif menu == "🎯 시뮬레이션":
@@ -1113,10 +1106,25 @@ elif menu == "📋 보고서":
 
         with col3:
             try:
+                # 거래 정보 조회 (저장된 세션 상태에서)
+                transaction_data = getattr(st.session_state, 'transaction_analysis', None)
+                if transaction_data and transaction_data.get('analysis_status') == 'completed':
+                    transaction_info = {
+                        'amounts': transaction_data.get('amounts'),
+                        'payment_conditions': transaction_data.get('payment_conditions', {}),
+                        'transaction_flows': transaction_data.get('transaction_flows', []),
+                        'rights': transaction_data.get('rights', []),
+                        'obligations': transaction_data.get('obligations', [])
+                    }
+                else:
+                    transaction_info = None
+
                 pdf_buffer = generate_pdf_report(
                     st.session_state.contracts,
                     real_conflicts_report,
-                    report
+                    report,
+                    legal_solutions=None,
+                    transaction_data=transaction_info
                 )
                 st.download_button(
                     label="📑 PDF 형식",

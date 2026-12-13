@@ -97,7 +97,7 @@ class GPTTransactionAnalyzer:
 
             if extraction_result.get('success'):
                 analysis['parties'] = extraction_result.get('parties', [])
-                analysis['transaction_flows'] = extraction_result.get('flows', [])
+                analysis['transaction_flows'] = extraction_result.get('transaction_flows', [])
                 analysis['amounts'] = extraction_result.get('amounts')
                 analysis['payment_conditions'] = extraction_result.get('payment_conditions', {})
                 analysis['rights'] = extraction_result.get('rights', [])
@@ -154,6 +154,15 @@ class GPTTransactionAnalyzer:
 
         system_prompt = """당신은 한국 계약법 전문가입니다. 계약서 조항을 분석하여 거래 관계, 당사자, 금액, 권리와 의무를 정확히 추출하세요.
 
+거래 흐름은 반드시 다음을 포함해야 합니다:
+1. 금전 지급 흐름 (누가 누구에게 돈을 주는가?)
+2. 제품/서비스 제공 흐름 (누가 누구에게 무엇을 제공하는가?)
+3. 각 흐름의 근거 조항
+
+예시:
+- 계약서: "을은 갑에게 소프트웨어를 판매한다. 갑은 을에게 50,000,000원을 지급한다."
+- 거래흐름: 을 → 갑 (소프트웨어 제공), 갑 → 을 (50,000,000원 지급)
+
 반드시 다음 형식의 JSON을 반환하세요:
 {
   "parties": [
@@ -161,9 +170,10 @@ class GPTTransactionAnalyzer:
   ],
   "transaction_flows": [
     {
-      "payer": "지급자명",
-      "payee": "수급자명",
-      "product_or_service": "제공 대상 (예: 소프트웨어 라이센스)",
+      "payer": "지급자명 (돈을 주는 쪽)",
+      "payee": "수급자명 (돈을 받는 쪽)",
+      "product_or_service": "제공 대상 (예: 소프트웨어, 서비스)",
+      "payment_amount": 50000000,
       "supply_direction": "A가 B에게 X를 제공",
       "source_clause": "제X조"
     }
@@ -197,17 +207,30 @@ class GPTTransactionAnalyzer:
 - 모든 추출 정보에 조항 근거를 포함하세요
 - 정보가 없으면 null 또는 빈 배열을 사용하세요"""
 
-        user_prompt = f"""이 계약서 조항에서 거래 정보를 추출하세요:
+        user_prompt = f"""계약서 조항에서 거래 정보를 추출하세요.
 
+원문:
 {clause_text}
 
-다음을 반드시 확인하세요:
-1. 누가 누구에게 무엇을 제공하는가?
-2. 계약금액과 지급 조건은?
-3. 각 당사자의 권리와 의무는?
-4. 모든 정보가 조항 원문에 근거하는가?
+STEP 1: 금전 지급 관계 찾기
+- 누가 돈을 주는가? (payer)
+- 누가 돈을 받는가? (payee)
+- 얼마인가? (payment_amount)
+- 출처는? (source_clause)
 
-위의 JSON 형식으로 답변하세요."""
+STEP 2: 제품/서비스 제공 관계 찾기
+- 누가 제공하는가?
+- 누구에게 제공하는가?
+- 무엇을 제공하는가?
+- 출처는?
+
+STEP 3: 모든 정보를 transaction_flows 배열에 추가
+- 금전 흐름 1개 이상 필수
+- 제공 흐름 1개 이상 필수
+- 각 흐름마다 payer, payee, product_or_service, source_clause 포함
+
+위의 JSON 형식으로 완전한 답변을 하세요.
+transaction_flows 배열은 반드시 2개 이상의 객체를 포함해야 합니다."""
 
         try:
             # OpenAIClient의 invoke_with_json_response 메서드 사용
@@ -222,15 +245,25 @@ class GPTTransactionAnalyzer:
                 try:
                     result = json.loads(content)
                     result['success'] = True
+                    logger.info(f"✓ GPT 분석 성공 | 거래흐름: {len(result.get('transaction_flows', []))}개")
                     return result
-                except json.JSONDecodeError:
-                    logger.error(f"JSON 파싱 실패: {content[:200]}")
-                    return {'success': False, 'error': 'JSON 파싱 실패'}
+                except json.JSONDecodeError as je:
+                    logger.error(f"JSON 파싱 실패: {content[:300]}")
+                    logger.error(f"JSONDecodeError: {je}")
+                    # 부분적으로라도 파싱 시도
+                    return {
+                        'success': False,
+                        'error': f'JSON 파싱 실패: {str(je)}',
+                        'raw_content': content[:500]
+                    }
             else:
+                logger.error(f"GPT 호출 실패: {response.get('error')}")
                 return {'success': False, 'error': response.get('error', 'GPT 호출 실패')}
 
         except Exception as e:
             logger.error(f"GPT API 호출 실패: {e}")
+            import traceback
+            logger.error(traceback.format_exc())
             return {'success': False, 'error': str(e)}
 
     def verify_extraction(self, extracted_text: str, contract_text: str) -> bool:

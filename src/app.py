@@ -813,11 +813,14 @@ elif menu == "💼 거래 분석":
                         with st.expander(f"거래 흐름 {idx}"):
                             col1, col2 = st.columns(2)
                             with col1:
-                                st.write("**금전 흐름**")
-                                st.caption(f"{flow.get('payer', 'N/A')} → {flow.get('payee', 'N/A')}")
+                                st.write("**💰 금전 흐름**")
+                                st.write(f"**지급자**: {flow.get('payer', 'N/A')}")
+                                st.write(f"**수령자**: {flow.get('payee', 'N/A')}")
+                                if flow.get('payment_amount'):
+                                    st.write(f"**금액**: {flow.get('payment_amount'):,}원" if isinstance(flow.get('payment_amount'), (int, float)) else f"**금액**: {flow.get('payment_amount')}")
                             with col2:
-                                st.write("**공급 흐름**")
-                                st.caption(f"{flow.get('supply_direction', 'N/A')}")
+                                st.write("**📦 공급 흐름**")
+                                st.write(flow.get('supply_direction', 'N/A'))
 
                             st.write("**공급 대상**")
                             st.caption(flow.get('product_or_service', 'N/A'))
@@ -833,8 +836,15 @@ elif menu == "💼 거래 분석":
                 st.subheader("📅 지급 조건 및 시기")
                 payment_conditions = analysis.get('payment_conditions', {})
                 if payment_conditions:
+                    # 필드명을 한국어로 변환
+                    field_mapping = {
+                        'terms': '지급조건',
+                        'timing': '지급시기',
+                        'source_clause': '근거조항'
+                    }
                     for key, value in payment_conditions.items():
-                        st.caption(f"**{key}**: {value}")
+                        korean_key = field_mapping.get(key, key)
+                        st.caption(f"**{korean_key}**: {value}")
                 else:
                     st.info("지급 조건을 추출하지 못했습니다.")
 

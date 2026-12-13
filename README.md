@@ -88,7 +88,7 @@ OPENAI_API_KEY=sk-proj-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 ### 보고서의 법률 분석 섹션
 
-**⚖️ 법률적 대응 방안 (GPT 분석)**
+**⚖️ 법률적 대응 방안 (chunking)**
 
 각 충돌 유형별 구체적인 대응 방안:
 - **배타성 충돌**: 계약금 환불 및 계약 해지 또는 배타성 조건 완화

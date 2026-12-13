@@ -809,6 +809,7 @@ elif menu == "💼 거래 분석":
                 st.subheader("🔄 거래 흐름 분석")
                 flows = analysis.get('transaction_flows', [])
                 if flows:
+                    st.success(f"✅ {len(flows)}개의 거래 흐름이 추출되었습니다.")
                     for idx, flow in enumerate(flows, 1):
                         with st.expander(f"거래 흐름 {idx}"):
                             col1, col2 = st.columns(2)
@@ -828,7 +829,7 @@ elif menu == "💼 거래 분석":
                             if flow.get('source_clause'):
                                 st.caption(f"**근거조항**: {flow.get('source_clause')}")
                 else:
-                    st.info("거래 흐름 정보를 추출하지 못했습니다.")
+                    st.warning("⚠️ 거래 흐름 정보를 추출하지 못했습니다. 계약서의 금전/공급 조건이 명확하지 않을 수 있습니다.")
 
                 st.divider()
 
@@ -890,8 +891,10 @@ elif menu == "💼 거래 분석":
                 else:
                     st.info("의무 정보를 추출하지 못했습니다.")
 
-            elif analysis.get('analysis_status') == 'failed':
-                st.error(f"❌ 분석 실패: {analysis.get('error', '알 수 없는 오류')}")
+            elif analysis.get('analysis_status') == 'failed' or analysis.get('analysis_status') == 'error':
+                error_msg = analysis.get('error', '알 수 없는 오류')
+                st.error(f"❌ 분석 실패: {error_msg}")
+                st.warning("💡 **해결 방법:**\n- 🌐 인터넷 연결을 확인해주세요.\n- 🔑 OpenAI API 키를 확인해주세요.\n- ⏳ 잠시 후 다시 시도해주세요.")
 
             elif analysis.get('analysis_status') == 'pending':
                 st.info("⏳ 분석을 실행해주세요.")

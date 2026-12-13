@@ -123,8 +123,26 @@ class OpenAIClient:
                            f"출력: {result['output_tokens']}, 비용: ${result['cost']:.4f}")
 
         except Exception as e:
-            result['error'] = f"{type(e).__name__}: {str(e)}"
-            logger.error(f"✗ GPT 호출 오류: {result['error']}")
+            # 네트워크 오류 타입별 구분
+            error_type = type(e).__name__
+            error_msg = str(e)
+
+            if '429' in error_msg or 'rate_limit' in error_msg.lower():
+                result['error'] = "⏳ API 요청 제한 중입니다. 잠시 후 다시 시도해주세요. (429 Too Many Requests)"
+            elif '401' in error_msg or 'authentication' in error_msg.lower():
+                result['error'] = "🔑 API 키 오류입니다. OPENAI_API_KEY를 확인해주세요. (401 Unauthorized)"
+            elif '403' in error_msg or 'permission' in error_msg.lower():
+                result['error'] = "🚫 접근 권한이 없습니다. API 키 권한을 확인해주세요. (403 Forbidden)"
+            elif 'timeout' in error_msg.lower() or 'timed out' in error_msg.lower():
+                result['error'] = "⏱️ API 응답 시간 초과입니다. 인터넷 연결을 확인해주세요."
+            elif 'connection' in error_msg.lower() or 'connect' in error_msg.lower():
+                result['error'] = "🌐 인터넷 연결을 확인해주세요. (Connection Error)"
+            elif 'dns' in error_msg.lower() or 'name resolution' in error_msg.lower():
+                result['error'] = "🔍 DNS 조회 오류입니다. 인터넷 연결을 확인해주세요."
+            else:
+                result['error'] = f"{error_type}: {error_msg}"
+
+            logger.error(f"✗ GPT 호출 오류 [{error_type}]: {error_msg}")
 
         return result
 
@@ -178,6 +196,27 @@ class OpenAIClient:
             return result
 
         except Exception as e:
+            # 네트워크 오류 타입별 구분
+            error_type = type(e).__name__
+            error_msg = str(e)
+
+            if '429' in error_msg or 'rate_limit' in error_msg.lower():
+                error_text = "⏳ API 요청 제한 중입니다. 잠시 후 다시 시도해주세요. (429 Too Many Requests)"
+            elif '401' in error_msg or 'authentication' in error_msg.lower():
+                error_text = "🔑 API 키 오류입니다. OPENAI_API_KEY를 확인해주세요. (401 Unauthorized)"
+            elif '403' in error_msg or 'permission' in error_msg.lower():
+                error_text = "🚫 접근 권한이 없습니다. API 키 권한을 확인해주세요. (403 Forbidden)"
+            elif 'timeout' in error_msg.lower() or 'timed out' in error_msg.lower():
+                error_text = "⏱️ API 응답 시간 초과입니다. 인터넷 연결을 확인해주세요."
+            elif 'connection' in error_msg.lower() or 'connect' in error_msg.lower():
+                error_text = "🌐 인터넷 연결을 확인해주세요. (Connection Error)"
+            elif 'dns' in error_msg.lower() or 'name resolution' in error_msg.lower():
+                error_text = "🔍 DNS 조회 오류입니다. 인터넷 연결을 확인해주세요."
+            else:
+                error_text = f"{error_type}: {error_msg}"
+
+            logger.error(f"✗ GPT JSON 호출 오류 [{error_type}]: {error_msg}")
+
             return {
                 'success': False,
                 'content': '',
@@ -185,7 +224,7 @@ class OpenAIClient:
                 'input_tokens': 0,
                 'output_tokens': 0,
                 'cost': 0.0,
-                'error': f"{type(e).__name__}: {str(e)}"
+                'error': error_text
             }
 
     def _calculate_cost(self, input_tokens: int, output_tokens: int) -> float:

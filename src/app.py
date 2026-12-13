@@ -1099,52 +1099,6 @@ elif menu == "📋 보고서":
 
         st.divider()
 
-        # 보고서 미리 생성
-        st.subheader("📋 보고서 생성")
-        if st.button("🔧 보고서 생성", use_container_width=True, key="gen_report"):
-            with st.spinner("보고서를 생성 중입니다..."):
-                try:
-                    from database import save_report
-                    import hashlib
-
-                    contract_ids = list(st.session_state.contracts.keys())
-                    report_id = hashlib.md5(",".join(contract_ids).encode()).hexdigest()
-
-                    # 거래 정보 조회
-                    transaction_data = getattr(st.session_state, 'transaction_analysis', None)
-                    if transaction_data and transaction_data.get('analysis_status') == 'completed':
-                        transaction_info = {
-                            'amounts': transaction_data.get('amounts'),
-                            'payment_conditions': transaction_data.get('payment_conditions', {}),
-                            'transaction_flows': transaction_data.get('transaction_flows', []),
-                            'rights': transaction_data.get('rights', []),
-                            'obligations': transaction_data.get('obligations', [])
-                        }
-                    else:
-                        transaction_info = None
-
-                    # PDF 생성
-                    pdf_buffer = generate_pdf_report(
-                        st.session_state.contracts,
-                        real_conflicts_report,
-                        report,
-                        legal_solutions=None,
-                        transaction_data=transaction_info
-                    )
-
-                    if pdf_buffer:
-                        # DB에 저장
-                        json_data = json.dumps(report, ensure_ascii=False, indent=2)
-                        save_report(report_id, contract_ids, 'pdf',
-                                  pdf_data=pdf_buffer.getvalue(),
-                                  json_data=json_data)
-                        st.success("✅ 보고서 생성 완료")
-                    else:
-                        st.error("❌ PDF 생성 실패")
-                except Exception as e:
-                    st.error(f"❌ 보고서 생성 실패: {str(e)}")
-                    logger.exception(f"보고서 생성 오류: {e}")
-
         st.divider()
 
         # 다운로드 옵션
@@ -1208,25 +1162,39 @@ elif menu == "📋 보고서":
 
         with col3:
             try:
-                from database import get_report
-                import hashlib
+                # 거래 정보 조회
+                transaction_data = getattr(st.session_state, 'transaction_analysis', None)
+                if transaction_data and transaction_data.get('analysis_status') == 'completed':
+                    transaction_info = {
+                        'amounts': transaction_data.get('amounts'),
+                        'payment_conditions': transaction_data.get('payment_conditions', {}),
+                        'transaction_flows': transaction_data.get('transaction_flows', []),
+                        'rights': transaction_data.get('rights', []),
+                        'obligations': transaction_data.get('obligations', [])
+                    }
+                else:
+                    transaction_info = None
 
-                contract_ids = list(st.session_state.contracts.keys())
-                report_id = hashlib.md5(",".join(contract_ids).encode()).hexdigest()
+                # PDF 생성
+                pdf_buffer = generate_pdf_report(
+                    st.session_state.contracts,
+                    real_conflicts_report,
+                    report,
+                    legal_solutions=None,
+                    transaction_data=transaction_info
+                )
 
-                # DB에서 저장된 PDF 조회
-                saved_report = get_report(contract_ids, 'pdf')
-
-                if saved_report and saved_report.get('pdf_data'):
+                if pdf_buffer:
+                    pdf_data = pdf_buffer.getvalue()
                     st.download_button(
                         label="📑 PDF 형식",
-                        data=saved_report['pdf_data'],
+                        data=pdf_data,
                         file_name=f"report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
                         mime="application/pdf",
                         use_container_width=True
                     )
                 else:
-                    st.info("📌 보고서를 먼저 생성해주세요")
+                    st.error("❌ PDF 생성 실패")
             except Exception as e:
                 st.error(f"❌ PDF 다운로드 오류: {str(e)}")
                 logger.exception(f"PDF 다운로드 오류: {e}")

@@ -33,36 +33,32 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# 한국어 설정 및 글자 겹침 해결
+# 한국어 설정
 st.markdown("""
     <style>
     @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap');
 
-    body, div, p, span, label, h1, h2, h3, h4, h5, h6, button, input, select, textarea {
-        font-family: 'Noto Sans KR', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Helvetica Neue', sans-serif !important;
+    body {
+        font-family: 'Noto Sans KR', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Helvetica Neue', sans-serif;
     }
 
-    /* Streamlit 아이콘 보존 - 폰트 패밀리 초기화 */
+    /* 한글 텍스트 명확화 */
+    p, span, label, h1, h2, h3, h4, h5, h6 {
+        font-family: 'Noto Sans KR', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Helvetica Neue', sans-serif;
+    }
+
+    /* 버튼 텍스트 중복 방지 */
+    button {
+        font-family: 'Noto Sans KR', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Helvetica Neue', sans-serif;
+    }
+
+    /* 아이콘 폰트 보존 */
     button svg text, svg text, [class*="icon"], [data-testid*="icon"] {
-        font-family: inherit !important;
+        font-family: system-ui;
     }
 
-    /* Expander 아이콘 겹침 해결 */
-    .streamlit-expanderHeader {
-        padding: 0.5rem 0.5rem 0.5rem 2.5rem !important;
-        font-weight: 500;
-        display: flex !important;
-        align-items: center !important;
-        gap: 0.75rem !important;
-    }
-
-    .streamlit-expanderHeader svg {
-        left: 0.5rem !important;
-        min-width: 1.5rem !important;
-        flex-shrink: 0 !important;
-    }
-
-    .streamlit-expanderHeader p {
+    /* 카드 스타일 */
+    [data-testid="stContainer"] {
         margin: 0 !important;
         word-break: break-word;
         overflow-wrap: break-word;
@@ -551,12 +547,13 @@ elif menu == "🔍 계약서 비교":
                 for c in real_conflicts:
                     severity_map = {"error": "🔴", "warning": "🟠", "info": "🟡"}
                     severity_icon = severity_map.get(c.get('severity'), "⚪")
-                    with st.expander(f"{severity_icon} {c.get('type')}"):
-                        st.write(f"**설명**: {c.get('description')}")
+                    with st.container(border=True):
+                        st.markdown(f"### {severity_icon} {c.get('type')}")
+                        st.markdown(f"**설명**: {c.get('description')}")
 
                         if c.get('detail'):
-                            with st.expander("📊 상세 정보"):
-                                st.json(c.get('detail'))
+                            st.markdown("**📊 상세 정보**")
+                            st.json(c.get('detail'))
 
                         # 관련 법령 조회
                         st.markdown("**⚖️ 관련 법령**")
@@ -564,9 +561,9 @@ elif menu == "🔍 계약서 비교":
 
                         if related_laws:
                             for law in related_laws:
-                                with st.expander(f"📋 {law['title']}"):
-                                    st.write(law['content'])
-                                    st.caption(f"출처: {law['source']} | 시행일: {law.get('prom_date', '정보 없음')}")
+                                st.markdown(f"**📋 {law['title']}**")
+                                st.markdown(law['content'])
+                                st.caption(f"출처: {law['source']} | 시행일: {law.get('prom_date', '정보 없음')}")
 
                 # 그래프 표시
                 st.divider()
@@ -661,15 +658,16 @@ elif menu == "⚠️  충돌 분석":
             severity_map = {"error": "🔴", "warning": "🟠", "info": "🟡"}
             # conflict_type 정규화
             conflict_key, conflict_name = normalize_conflict_type(c.get('type') or c.get('conflict_type'))
-            with st.expander(f"{severity_map.get(c.get('severity'))} {conflict_name}"):
-                st.write(f"**설명**: {c.get('description')}")
+            with st.container(border=True):
+                st.markdown(f"### {severity_map.get(c.get('severity'))} {conflict_name}")
+                st.markdown(f"**설명**: {c.get('description')}")
 
                 if c.get('detail'):
-                    with st.expander("📊 상세 정보"):
-                        st.json(c.get('detail'))
+                    st.markdown("**📊 상세 정보**")
+                    st.json(c.get('detail'))
 
                 # 종합 법률 조회 (법제처 API + AWS KB)
-                st.subheader("⚖️ 관련 법령")
+                st.markdown("### ⚖️ 관련 법령")
 
                 with st.spinner("법률 정보를 조회 중입니다..."):
                     legal_info = law_integration.search_conflict_resolution(conflict_key)
@@ -685,27 +683,27 @@ elif menu == "⚠️  충돌 분석":
                             enforcement = law.get('enforcement_date', {})
                             enforcement_label = f" ({enforcement.get('label', '')})" if enforcement.get('label') else ""
 
-                            with st.expander(f"{source_badge} {law['title']}{enforcement_label}"):
-                                # 법률 정보 헤더
-                                col1, col2, col3 = st.columns(3)
-                                with col1:
-                                    if law.get('article'):
-                                        st.caption(f"**조항**: {law['article']}")
-                                with col2:
-                                    st.caption(f"**출처**: {law['origin']}")
-                                with col3:
-                                    if enforcement.get('date'):
-                                        st.caption(f"**시행일**: {enforcement['date']}")
+                            st.markdown(f"**{source_badge} {law['title']}{enforcement_label}**")
+                            # 법률 정보 헤더
+                            col1, col2, col3 = st.columns(3)
+                            with col1:
+                                if law.get('article'):
+                                    st.caption(f"**조항**: {law['article']}")
+                            with col2:
+                                st.caption(f"**출처**: {law['origin']}")
+                            with col3:
+                                if enforcement.get('date'):
+                                    st.caption(f"**시행일**: {enforcement['date']}")
 
-                                st.divider()
+                            st.divider()
 
-                                # 법률 원문
-                                st.markdown(f"**내용**:\n\n{law['content']}")
+                            # 법률 원문
+                            st.markdown(f"**내용**:\n\n{law['content']}")
 
-                                # 신뢰도 표시
-                                if law.get('score'):
-                                    score_pct = int(law['score'] * 100)
-                                    st.progress(law['score'], text=f"신뢰도: {score_pct}%")
+                            # 신뢰도 표시
+                            if law.get('score'):
+                                score_pct = int(law['score'] * 100)
+                                st.progress(law['score'], text=f"신뢰도: {score_pct}%")
                     else:
                         st.info("📌 관련 법령을 찾을 수 없습니다.")
 
@@ -822,23 +820,23 @@ elif menu == "💼 거래 분석":
                 if flows:
                     st.success(f"✅ {len(flows)}개의 거래 흐름이 추출되었습니다.")
                     for idx, flow in enumerate(flows, 1):
-                        with st.expander(f"거래 흐름 {idx}"):
+                        with st.container(border=True):
+                            st.markdown(f"### 거래 흐름 {idx}")
                             col1, col2 = st.columns(2)
                             with col1:
-                                st.write("**💰 금전 흐름**")
-                                st.write(f"**지급자**: {flow.get('payer', 'N/A')}")
-                                st.write(f"**수령자**: {flow.get('payee', 'N/A')}")
+                                st.markdown("**💰 금전 흐름**")
+                                st.markdown(f"- **지급자**: {flow.get('payer', 'N/A')}")
+                                st.markdown(f"- **수령자**: {flow.get('payee', 'N/A')}")
                                 if flow.get('payment_amount'):
-                                    st.write(f"**금액**: {flow.get('payment_amount'):,}원" if isinstance(flow.get('payment_amount'), (int, float)) else f"**금액**: {flow.get('payment_amount')}")
+                                    st.markdown(f"- **금액**: {flow.get('payment_amount'):,}원" if isinstance(flow.get('payment_amount'), (int, float)) else f"- **금액**: {flow.get('payment_amount')}")
                             with col2:
-                                st.write("**📦 공급 흐름**")
-                                st.write(flow.get('supply_direction', 'N/A'))
+                                st.markdown("**📦 공급 흐름**")
+                                st.markdown(flow.get('supply_direction', 'N/A'))
 
-                            st.write("**공급 대상**")
-                            st.caption(flow.get('product_or_service', 'N/A'))
+                            st.markdown(f"**공급 대상**: {flow.get('product_or_service', 'N/A')}")
 
                             if flow.get('source_clause'):
-                                st.caption(f"**근거조항**: {flow.get('source_clause')}")
+                                st.markdown(f"**근거조항**: {flow.get('source_clause')}")
                 else:
                     st.warning("⚠️ 거래 흐름 정보를 추출하지 못했습니다. 계약서의 금전/공급 조건이 명확하지 않을 수 있습니다.")
 
@@ -1049,18 +1047,19 @@ elif menu == "📜 법률 개정":
             status = update_info.get('status', 'unknown')
             icon = "✨" if status == 'updated' else "📝" if status == 'registered' else "ℹ️"
 
-            with st.expander(f"{icon} {law_name}"):
+            with st.container(border=True):
+                st.markdown(f"### {icon} {law_name}")
                 col1, col2 = st.columns(2)
                 with col1:
                     if status == 'updated':
-                        st.write(f"**이전 시행일**: {update_info.get('previous_prom_date', '정보 없음')}")
-                        st.write(f"**현재 시행일**: {update_info.get('current_prom_date', '정보 없음')}")
+                        st.markdown(f"- **이전 시행일**: {update_info.get('previous_prom_date', '정보 없음')}")
+                        st.markdown(f"- **현재 시행일**: {update_info.get('current_prom_date', '정보 없음')}")
                     else:
-                        st.write(f"**등록된 시행일**: {update_info.get('prom_date', '정보 없음')}")
+                        st.markdown(f"- **등록된 시행일**: {update_info.get('prom_date', '정보 없음')}")
 
                 with col2:
-                    st.write(f"**확인 시간**: {update_info.get('timestamp', '정보 없음')}")
-                    st.write(f"**상태**: {'변경됨' if status == 'updated' else '등록됨'}")
+                    st.markdown(f"- **확인 시간**: {update_info.get('timestamp', '정보 없음')}")
+                    st.markdown(f"- **상태**: {'변경됨' if status == 'updated' else '등록됨'}")
 
     st.divider()
 
@@ -1074,7 +1073,8 @@ elif menu == "📜 법률 개정":
             for law_name in law_monitor.laws_to_monitor:
                 if law_name in history:
                     info = history[law_name]
-                    with st.expander(f"📅 {law_name}"):
+                    with st.container(border=True):
+                        st.markdown(f"### 📅 {law_name}")
                         col1, col2 = st.columns(2)
                         with col1:
                             st.write(f"**공식명**: {info.get('title', '정보 없음')}")
@@ -1405,7 +1405,6 @@ elif menu == "📋 보고서":
 
         <div class="footer">
             <p>✅ 본 보고서는 ContractSync AI에서 자동으로 생성되었습니다.</p>
-            <p>📌 법률 대응 방안은 ChatGPT API를 활용한 분석 결과입니다.</p>
             <p>📧 문의사항이 있으시면 관리자에게 연락주세요.</p>
         </div>
     </div>

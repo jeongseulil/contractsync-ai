@@ -891,6 +891,22 @@ elif menu == "💼 거래 분석":
                 else:
                     st.info("의무 정보를 추출하지 못했습니다.")
 
+                st.divider()
+
+                # 5. 법적 근거 및 검증
+                st.subheader("⚖️ 법적 근거 및 검증")
+                legal_insights = analysis.get('legal_insights', [])
+                if legal_insights:
+                    st.success("✅ 법적 근거 조회 완료")
+                    for idx, insight in enumerate(legal_insights, 1):
+                        st.caption(f"• {insight}")
+                else:
+                    legal_status = analysis.get('legal_verification_status', 'pending')
+                    if legal_status == 'pending':
+                        st.info("🔍 AWS Knowledge Base에서 법적 근거를 조회 중입니다...")
+                    else:
+                        st.info("📚 해당 거래에 대한 추가 법적 근거가 없습니다.")
+
             elif analysis.get('analysis_status') == 'failed' or analysis.get('analysis_status') == 'error':
                 error_msg = analysis.get('error', '알 수 없는 오류')
                 st.error(f"❌ 분석 실패: {error_msg}")

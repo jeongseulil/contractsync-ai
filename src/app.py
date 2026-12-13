@@ -593,17 +593,58 @@ elif menu == "⚠️  충돌 분석":
                 try:
                     from conflict_analysis import analyze_all_contract_pairs
                     from algorithms import ConflictDetector
+                    from gpt_transaction_analyzer import GPTTransactionAnalyzer
 
                     contracts_list = list(st.session_state.contracts.values())
                     if len(contracts_list) > 1:
-                        # 기본 분석 수행
+                        # 기본 충돌 분석 수행
                         detector = ConflictDetector()
                         analysis = analyze_all_contract_pairs(
                             contracts_list,
                             detector.detect_all_conflicts
                         )
                         st.session_state.conflicts = analysis.get('all_conflicts', [])
-                        st.success("✅ 계약 충돌 정밀 분석 완료")
+
+                        # GPT 충돌 분석 (심각도 및 법적 대응 방안)
+                        with st.spinner("🤖 GPT가 충돌을 분석 중입니다..."):
+                            try:
+                                analyzer = GPTTransactionAnalyzer()
+                                real_conflicts = filter_real_conflicts(st.session_state.conflicts)
+
+                                for conflict in real_conflicts:
+                                    if not conflict.get('gpt_analysis'):
+                                        # 각 충돌을 GPT로 분석
+                                        conflict_text = f"""
+충돌 유형: {conflict.get('type')}
+설명: {conflict.get('description')}
+심각도: {conflict.get('severity')}
+                                        """
+
+                                        gpt_response = analyzer.client.invoke(
+                                            prompt=conflict_text,
+                                            system_prompt="""당신은 한국 계약법 전문가입니다. 계약 충돌의 심각도를 평가하고 법적 대응 방안을 제시하세요.
+다음 JSON 형식으로 답변하세요:
+{
+  "severity_assessment": "높음/중간/낮음",
+  "legal_risk": "법적 위험도 (1-10)",
+  "recommended_action": "권장 조치 (즉시/1주/1개월)",
+  "legal_basis": "관련 법규",
+  "solution": "구체적 해결 방안"
+}"""
+                                        )
+
+                                        if gpt_response.get('success'):
+                                            import json
+                                            try:
+                                                analysis_data = json.loads(gpt_response.get('content', '{}'))
+                                                conflict['gpt_analysis'] = analysis_data
+                                            except:
+                                                conflict['gpt_analysis'] = {'status': 'parsing_failed'}
+
+                                st.success("✅ 계약 충돌 정밀 분석 및 GPT 분석 완료")
+                            except Exception as gpt_error:
+                                st.warning(f"⚠️ GPT 분석 부분 실패: {str(gpt_error)}, 기본 분석만 사용합니다")
+                                st.success("✅ 계약 충돌 기본 분석 완료")
                     else:
                         st.warning("⚠️ 2개 이상의 계약서가 필요합니다.")
                 except Exception as e:
@@ -661,6 +702,30 @@ elif menu == "⚠️  충돌 분석":
             with st.container(border=True):
                 st.markdown(f"### {severity_map.get(c.get('severity'))} {conflict_name}")
                 st.markdown(f"**설명**: {c.get('description')}")
+
+                # GPT 충돌 분석 결과 표시
+                if c.get('gpt_analysis'):
+                    gpt_data = c.get('gpt_analysis')
+                    st.markdown("### 🤖 GPT 분석")
+
+                    col1, col2, col3 = st.columns(3)
+                    with col1:
+                        severity = gpt_data.get('severity_assessment', '분석중')
+                        st.info(f"**심각도**: {severity}")
+                    with col2:
+                        legal_risk = gpt_data.get('legal_risk', '-')
+                        st.warning(f"**법적 위험도**: {legal_risk}")
+                    with col3:
+                        action = gpt_data.get('recommended_action', '-')
+                        st.error(f"**권장 조치**: {action}")
+
+                    if gpt_data.get('legal_basis'):
+                        st.markdown(f"**📋 관련 법규**: {gpt_data.get('legal_basis')}")
+
+                    if gpt_data.get('solution'):
+                        st.markdown(f"**✅ 해결 방안**:\n{gpt_data.get('solution')}")
+
+                    st.divider()
 
                 if c.get('detail'):
                     st.markdown("**📊 상세 정보**")

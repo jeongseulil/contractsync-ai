@@ -1104,14 +1104,21 @@ elif menu == "📋 보고서":
         # 다운로드 옵션
         st.subheader("📥 보고서 다운로드")
 
+        # 보고서 캐시 초기화
+        if 'report_data' not in st.session_state:
+            st.session_state.report_data = report
+
         col1, col2, col3 = st.columns(3)
+
         with col1:
+            json_data = json.dumps(st.session_state.report_data, ensure_ascii=False, indent=2)
             st.download_button(
                 label="📄 JSON 형식",
-                data=json.dumps(report, ensure_ascii=False, indent=2),
+                data=json_data,
                 file_name=f"report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
                 mime="application/json",
-                use_container_width=True
+                use_container_width=True,
+                key="download_json"
             )
 
         with col2:
@@ -1144,9 +1151,9 @@ elif menu == "📋 보고서":
 
                 <h2>심각도별 충돌</h2>
                 <ul>
-                    <li>🔴 오류: {report['summary']['by_severity']['error']}건</li>
-                    <li>🟠 경고: {report['summary']['by_severity']['warning']}건</li>
-                    <li>🟡 정보: {report['summary']['by_severity']['info']}건</li>
+                    <li>🔴 오류: {st.session_state.report_data['summary']['by_severity']['error']}건</li>
+                    <li>🟠 경고: {st.session_state.report_data['summary']['by_severity']['warning']}건</li>
+                    <li>🟡 정보: {st.session_state.report_data['summary']['by_severity']['info']}건</li>
                 </ul>
             </body>
             </html>
@@ -1157,47 +1164,58 @@ elif menu == "📋 보고서":
                 data=html_report,
                 file_name=f"report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.html",
                 mime="text/html",
-                use_container_width=True
+                use_container_width=True,
+                key="download_html"
             )
 
         with col3:
-            try:
-                # 거래 정보 조회
-                transaction_data = getattr(st.session_state, 'transaction_analysis', None)
-                if transaction_data and transaction_data.get('analysis_status') == 'completed':
-                    transaction_info = {
-                        'amounts': transaction_data.get('amounts'),
-                        'payment_conditions': transaction_data.get('payment_conditions', {}),
-                        'transaction_flows': transaction_data.get('transaction_flows', []),
-                        'rights': transaction_data.get('rights', []),
-                        'obligations': transaction_data.get('obligations', [])
-                    }
-                else:
-                    transaction_info = None
+            # PDF 생성 버튼
+            if st.button("📑 PDF 생성", use_container_width=True, key="gen_pdf"):
+                with st.spinner("PDF를 생성하고 있습니다..."):
+                    try:
+                        # 거래 정보 조회
+                        transaction_data = getattr(st.session_state, 'transaction_analysis', None)
+                        if transaction_data and transaction_data.get('analysis_status') == 'completed':
+                            transaction_info = {
+                                'amounts': transaction_data.get('amounts'),
+                                'payment_conditions': transaction_data.get('payment_conditions', {}),
+                                'transaction_flows': transaction_data.get('transaction_flows', []),
+                                'rights': transaction_data.get('rights', []),
+                                'obligations': transaction_data.get('obligations', [])
+                            }
+                        else:
+                            transaction_info = None
 
-                # PDF 생성
-                pdf_buffer = generate_pdf_report(
-                    st.session_state.contracts,
-                    real_conflicts_report,
-                    report,
-                    legal_solutions=None,
-                    transaction_data=transaction_info
+                        # PDF 생성
+                        pdf_buffer = generate_pdf_report(
+                            st.session_state.contracts,
+                            real_conflicts_report,
+                            report,
+                            legal_solutions=None,
+                            transaction_data=transaction_info
+                        )
+
+                        if pdf_buffer:
+                            st.session_state.pdf_cache = pdf_buffer.getvalue()
+                            st.success("✅ PDF 생성 완료")
+                        else:
+                            st.error("❌ PDF 생성 실패")
+                    except Exception as e:
+                        st.error(f"❌ PDF 생성 오류: {str(e)}")
+                        logger.exception(f"PDF 생성 오류: {e}")
+
+            # PDF 다운로드 버튼
+            if hasattr(st.session_state, 'pdf_cache') and st.session_state.pdf_cache:
+                st.download_button(
+                    label="⬇️ PDF 다운로드",
+                    data=st.session_state.pdf_cache,
+                    file_name=f"report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
+                    mime="application/pdf",
+                    use_container_width=True,
+                    key="download_pdf"
                 )
-
-                if pdf_buffer:
-                    pdf_data = pdf_buffer.getvalue()
-                    st.download_button(
-                        label="📑 PDF 형식",
-                        data=pdf_data,
-                        file_name=f"report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
-                        mime="application/pdf",
-                        use_container_width=True
-                    )
-                else:
-                    st.error("❌ PDF 생성 실패")
-            except Exception as e:
-                st.error(f"❌ PDF 다운로드 오류: {str(e)}")
-                logger.exception(f"PDF 다운로드 오류: {e}")
+            else:
+                st.info("📌 먼저 PDF를 생성해주세요")
 
     else:
         st.info("📌 분석 결과가 없습니다.")

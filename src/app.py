@@ -607,17 +607,15 @@ elif menu == "⚠️  충돌 분석":
                         )
                         st.session_state.conflicts = analysis.get('all_conflicts', [])
                         st.success("✅ 계약 충돌 정밀 분석 완료")
-                        st.rerun()
                     else:
                         st.warning("⚠️ 2개 이상의 계약서가 필요합니다.")
                 except Exception as e:
                     st.error(f"❌ 분석 실패: {str(e)}")
 
     with col2:
-        if st.button("🗑️ 분석 결과 초기화", use_container_width=True):
+        if st.button("🗑️ 분석 결과 초기화", use_container_width=True, key="clear_conflicts"):
             st.session_state.conflicts = []
             st.success("✓ 초기화 완료")
-            st.rerun()
 
     st.divider()
 

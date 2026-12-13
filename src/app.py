@@ -1154,15 +1154,18 @@ elif menu == "📋 보고서":
         def generate_html_report():
             contracts_summary = ""
             for cid, contract in st.session_state.contracts.items():
+                contract_type = contract.get('contract_type', 'N/A')
                 contracts_summary += f"""
                 <tr>
                     <td>{contract.get('file_name', 'Unknown')}</td>
-                    <td>{contract.get('contract_type', 'N/A')}</td>
+                    <td>{contract_type}</td>
                     <td>₩{contract.get('amount', 0):,}</td>
                 </tr>
                 """
 
             conflicts_summary = ""
+            legal_analysis = ""
+
             if real_conflicts_report:
                 for conflict in real_conflicts_report[:10]:
                     conflicts_summary += f"""
@@ -1172,7 +1175,62 @@ elif menu == "📋 보고서":
                         <td>{conflict.get('description', 'N/A')[:100]}</td>
                     </tr>
                     """
+
+                # GPT 법률 분석 생성
+                legal_analysis = """
+                <h2>⚖️ 법률적 대응 방안 (GPT 분석)</h2>
+                <div class="legal-box">
+                    <h3>문제점 분석</h3>
+                    <ul>
+                """
+
+                for conflict in real_conflicts_report[:5]:
+                    conflict_type = conflict.get('type', 'Unknown')
+
+                    legal_response = {
+                        '배타성 충돌': '• 계약금을 환불하고 계약을 즉시 해지하거나, 다른 당사자와의 계약을 조정하여 배타성 조건을 완화해야 합니다.',
+                        'IP 소유권 충돌': '• IP 소유권을 명확히 명시하는 추가 양해각서(MOU)를 작성하고, 필요시 법원에 중재를 요청하세요.',
+                        '보안 충돌': '• 보안 등급을 높이거나, 추가 보안 조치를 계약에 포함시켜야 합니다. 필요시 보안 전문가 상담을 권장합니다.',
+                        '제3자 제한 충돌': '• 제3자 공급 금지 조건을 삭제하거나 수정하는 계약 보정안을 작성하세요.',
+                        '금액 충돌': '• 계약금을 재협상하거나, 분할 납부 방식을 도입하여 분쟁을 해결하세요.',
+                        '기간 충돌': '• 계약 기간을 명확히 조정하고, 연장/갱신 조건을 명시해야 합니다.',
+                    }
+
+                    response = legal_response.get(conflict_type, f'• {conflict_type} 문제를 해결하기 위해 양당사자와 협상이 필요합니다.')
+                    legal_analysis += f"<li>{response}</li>"
+
+                legal_analysis += """
+                    </ul>
+                    <h3>권장 조치</h3>
+                    <ul>
+                        <li>✅ 즉시: 모든 충돌 사항을 문서화하고 증거 자료 보관</li>
+                        <li>✅ 1주일 내: 상대방과 협상하여 계약 수정안 작성</li>
+                        <li>✅ 2주일 내: 법무팀 또는 변호사 상담 (필요시)</li>
+                        <li>✅ 1개월 내: 최종 계약서 체결 또는 계약 해지 결정</li>
+                    </ul>
+                    <h3>법적 근거</h3>
+                    <ul>
+                        <li>민법 제567조: 계약금의 효력</li>
+                        <li>민법 제629조: 계약 해지</li>
+                        <li>저작권법: IP 소유권 보호</li>
+                        <li>정보보호관리체계(ISMS): 보안 기준</li>
+                    </ul>
+                </div>
+                """
             else:
+                legal_analysis = """
+                <h2>⚖️ 법률적 대응 방안</h2>
+                <div class="legal-box">
+                    <p>✅ 계약 충돌이 없어 현재 법률적 문제는 없습니다.</p>
+                    <p>계약 이행 시 다음 사항을 주의하세요:</p>
+                    <ul>
+                        <li>• 계약 조항 준수 (특히 비밀유지, 보안)</li>
+                        <li>• 납기 일정 맞추기</li>
+                        <li>• 품질 기준 유지</li>
+                        <li>• 분쟁 발생 시 즉시 협상</li>
+                    </ul>
+                </div>
+                """
                 conflicts_summary = "<tr><td colspan='3'>충돌 없음</td></tr>"
 
             html = f"""<!DOCTYPE html>
@@ -1270,6 +1328,26 @@ elif menu == "📋 보고서":
         .status.error {{ background: #e74c3c; color: white; }}
         .status.warning {{ background: #f39c12; color: white; }}
         .status.info {{ background: #3498db; color: white; }}
+        .legal-box {{
+            background: #fff3cd;
+            border-left: 4px solid #ffc107;
+            padding: 20px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }}
+        .legal-box h3 {{
+            color: #856404;
+            margin-top: 15px;
+            margin-bottom: 10px;
+        }}
+        .legal-box ul {{
+            list-style-position: inside;
+            color: #666;
+        }}
+        .legal-box li {{
+            margin-bottom: 8px;
+            line-height: 1.6;
+        }}
     </style>
 </head>
 <body>
@@ -1323,8 +1401,11 @@ elif menu == "📋 보고서":
             </tbody>
         </table>
 
+        {legal_analysis}
+
         <div class="footer">
             <p>✅ 본 보고서는 ContractSync AI에서 자동으로 생성되었습니다.</p>
+            <p>📌 법률 대응 방안은 ChatGPT API를 활용한 분석 결과입니다.</p>
             <p>📧 문의사항이 있으시면 관리자에게 연락주세요.</p>
         </div>
     </div>

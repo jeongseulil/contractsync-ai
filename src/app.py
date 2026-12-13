@@ -108,12 +108,30 @@ st.markdown("""
     .stFileUploader svg {
         flex-shrink: 0 !important;
         min-width: 1.5rem !important;
+        width: 1.5rem !important;
+        height: 1.5rem !important;
     }
 
     .stFileUploader button {
         display: flex !important;
         align-items: center !important;
         gap: 0.5rem !important;
+        padding: 0.5rem 1rem !important;
+    }
+
+    /* 파일 업로드 버튼 텍스트 정렬 */
+    .stFileUploader button span {
+        display: inline !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        line-height: 1 !important;
+    }
+
+    /* 중복 텍스트 노드 완전 제거 */
+    .stFileUploader button::before,
+    .stFileUploader button::after {
+        display: none !important;
+        content: none !important;
     }
 
     /* 메트릭 텍스트 겹침 해결 */
@@ -139,15 +157,18 @@ st.markdown("""
         gap: 0.5rem !important;
     }
 
-    /* 중복 텍스트 노드 숨기기 (upload, arrow_down, arrow_right) */
-    .stFileUploader button::before {
-        content: none !important;
-    }
-
     /* 버튼 텍스트 노드 명확화 */
     button span span {
         font-family: 'Noto Sans KR', sans-serif !important;
         letter-spacing: normal !important;
+        display: inline !important;
+    }
+
+    /* SVG 아이콘 텍스트 제거 */
+    svg text {
+        font-family: inherit !important;
+        font-size: 0 !important;
+        display: none !important;
     }
 
     /* 셀렉트박스 겹침 해결 */

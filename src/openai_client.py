@@ -82,7 +82,7 @@ class OpenAIClient:
         }
 
         if not self.openai_client:
-            result['error'] = "OpenAI 클라이언트가 초기화되지 않았습니다. OPENAI_API_KEY를 설정하세요."
+            result['error'] = "🔑 **OpenAI API 키가 설정되지 않았습니다.** `.env` 파일에 `OPENAI_API_KEY=sk-...` 형식으로 설정하세요."
             logger.error(result['error'])
             return result
 
@@ -151,6 +151,18 @@ class OpenAIClient:
                                    system_prompt: Optional[str] = None) -> Dict[str, Any]:
         """JSON 응답을 받는 모델 호출"""
         # gpt-4o-mini는 JSON mode 지원
+
+        if not self.openai_client:
+            return {
+                'success': False,
+                'content': '',
+                'model': self.model,
+                'input_tokens': 0,
+                'output_tokens': 0,
+                'cost': 0.0,
+                'error': "🔑 **OpenAI API 키가 설정되지 않았습니다.** `.env` 파일에 `OPENAI_API_KEY=sk-...` 형식으로 설정하세요."
+            }
+
         try:
             if max_tokens is None:
                 max_tokens = MAX_OUTPUT_TOKENS

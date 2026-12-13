@@ -735,14 +735,25 @@ elif menu == "💼 거래 분석":
         # 거래 분석 실행
         if st.button("🔍 거래 분석 실행", use_container_width=True):
             with st.spinner("거래 정보를 분석 중입니다..."):
-                # 계약서 텍스트 추출
-                from parser import extract_text
-                contract_text = extract_text(contract.get('file_path', ''))
+                try:
+                    # 계약서 텍스트 추출
+                    from parser import extract_text
+                    contract_text = extract_text(contract.get('file_path', ''))
 
-                analyzer = GPTTransactionAnalyzer()
-                analysis = analyzer.analyze_transaction(contract_text, selected_contract_id)
+                    analyzer = GPTTransactionAnalyzer()
+                    analysis = analyzer.analyze_transaction(contract_text, selected_contract_id)
 
-                st.session_state.transaction_analysis = analysis
+                    st.session_state.transaction_analysis = analysis
+                except Exception as analysis_e:
+                    st.error(f"❌ 거래 분석 중 오류 발생: {str(analysis_e)}")
+                    logger.exception(f"거래 분석 오류: {analysis_e}")
+
+                    # 오류 상태 저장
+                    st.session_state.transaction_analysis = {
+                        'contract_id': selected_contract_id,
+                        'analysis_status': 'error',
+                        'error': str(analysis_e)
+                    }
 
         # 분석 결과 표시
         if hasattr(st.session_state, 'transaction_analysis'):
@@ -1091,7 +1102,11 @@ elif menu == "📋 보고서":
 
     if st.session_state.contracts:
         # 실제 충돌과 참고 정보 분리
-        real_conflicts_report = filter_real_conflicts(st.session_state.conflicts)
+        try:
+            real_conflicts_report = filter_real_conflicts(st.session_state.conflicts)
+        except Exception as e:
+            logger.warning(f"충돌 필터링 오류: {e}")
+            real_conflicts_report = []
 
         # 보고서 생성
         report = {
@@ -1214,35 +1229,48 @@ elif menu == "📋 보고서":
                             transaction_info = None
 
                         # PDF 생성
-                        pdf_buffer = generate_pdf_report(
-                            st.session_state.contracts,
-                            real_conflicts_report,
-                            report,
-                            legal_solutions=None,
-                            transaction_data=transaction_info
-                        )
+                        try:
+                            pdf_buffer = generate_pdf_report(
+                                st.session_state.contracts,
+                                real_conflicts_report,
+                                report,
+                                legal_solutions=None,
+                                transaction_data=transaction_info
+                            )
 
-                        if pdf_buffer:
-                            st.session_state.pdf_cache = pdf_buffer.getvalue()
-                            st.success("✅ PDF 생성 완료")
-                        else:
-                            st.error("❌ PDF 생성 실패")
+                            if pdf_buffer:
+                                st.session_state.pdf_cache = pdf_buffer.getvalue()
+                                st.session_state.pdf_generated_at = datetime.now()
+                                st.success("✅ PDF 생성 완료. 아래 '⬇️ PDF 다운로드' 버튼을 클릭하세요.")
+                            else:
+                                st.error("❌ PDF 생성 실패: 버퍼가 비어있습니다.")
+                        except ImportError as ie:
+                            st.error(f"❌ ReportLab 라이브러리 오류: {str(ie)}")
+                            st.info("💡 ReportLab을 설치하세요: `pip install reportlab`")
+                        except Exception as pdf_e:
+                            st.error(f"❌ PDF 생성 중 오류 발생: {str(pdf_e)}")
+                            logger.exception(f"PDF 생성 오류: {pdf_e}")
+
                     except Exception as e:
-                        st.error(f"❌ PDF 생성 오류: {str(e)}")
-                        logger.exception(f"PDF 생성 오류: {e}")
+                        st.error(f"❌ 보고서 준비 오류: {str(e)}")
+                        logger.exception(f"보고서 준비 오류: {e}")
 
             # PDF 다운로드 버튼
             if hasattr(st.session_state, 'pdf_cache') and st.session_state.pdf_cache:
-                st.download_button(
-                    label="⬇️ PDF 다운로드",
-                    data=st.session_state.pdf_cache,
-                    file_name=f"report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
-                    mime="application/pdf",
-                    use_container_width=True,
-                    key="download_pdf"
-                )
+                try:
+                    st.download_button(
+                        label="⬇️ PDF 다운로드",
+                        data=st.session_state.pdf_cache,
+                        file_name=f"report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
+                        mime="application/pdf",
+                        use_container_width=True,
+                        key="download_pdf"
+                    )
+                except Exception as download_e:
+                    st.error(f"❌ PDF 다운로드 오류: {str(download_e)}")
+                    st.warning("💡 **해결 방법:**\n- 🌐 인터넷 연결 확인\n- 🔄 페이지 새로고침\n- 📑 PDF 생성 버튼을 다시 클릭")
             else:
-                st.info("📌 먼저 PDF를 생성해주세요")
+                st.info("📌 먼저 '📑 PDF 생성' 버튼을 클릭하여 PDF를 생성해주세요.")
 
     else:
         st.info("📌 분석 결과가 없습니다.")

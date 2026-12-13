@@ -88,6 +88,13 @@ class GPTTransactionAnalyzer:
             'error': None
         }
 
+        # OpenAI 클라이언트 체크
+        if not self.client or not self.client.openai_client:
+            analysis['analysis_status'] = 'failed'
+            analysis['error'] = "🔑 OpenAI API 키가 설정되지 않았습니다. `.env` 파일에 `OPENAI_API_KEY=sk-...` 형식으로 설정해주세요."
+            logger.error(analysis['error'])
+            return analysis
+
         try:
             # 조항 단위로 청킹
             clauses = self._chunk_contract(contract_text)
